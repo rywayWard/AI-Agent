@@ -51,6 +51,9 @@
 - **第二版 (v2)**：git tag `v2`，commit `5e9df4a`，对话记忆持久化完成
   - 回退命令：`git checkout v2 -- .`
   - 核心改动：PostgresChatMemoryRepository 新增（基于 session_message 表 + JdbcTemplate）；LoveApp 接入替换 InMemory；AgentController/RouterAgentController 创建 Agent 后加载历史消息注入 messageList
+- **第三版 (v3)**：git tag `v3`，commit `9c7ad6b`，多Agent协作完成
+  - 回退命令：`git checkout v3 -- .`
+  - 核心改动：AgentOrchestrator 编排器（串行：学术研究员 → 代码工匠，handoff 事件）；AgentRouter 支持 `code+academic` 组合标签；RouterAgentController 新增 `routeToCollaboration` 分支；ChatWindow.vue 根据 `agent_source` 渲染不同 Agent 图标；ChatView.vue 解析 `agent_source` + `handoff` 事件
 
 ## 部署上线注意事项（老板要求：每次部署前必须提醒）
 1. **RDS 隔离**：本地和云服务器共用同一 RDS → 无用户隔离，别人能看到你的会话。部署线上必须换全新 RDS 实例，隔离本机测试数据。后续需加 user_id 做多用户隔离。
