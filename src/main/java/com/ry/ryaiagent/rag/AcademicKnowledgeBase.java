@@ -1,0 +1,231 @@
+package com.ry.ryaiagent.rag;
+
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.document.Document;
+import org.springframework.ai.embedding.EmbeddingModel;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 学术知识库管理
+ * 封装 PGVector academic_vectors 表的检索、入库、去重逻辑
+ * 支持幂等 Embedding（基于 paperId + chunkIndex 去重）
+ */
+@Component
+@Lazy
+@Slf4j
+public class AcademicKnowledgeBase {
+
+    private final VectorStore academicVectorStore;
+    private final EmbeddingModel embeddingModel;
+    private final JdbcTemplate jdbcTemplate;
+
+    public AcademicKnowledgeBase(
+            @Qualifier("academicVectorStore") VectorStore academicVectorStore,
+            EmbeddingModel embeddingModel,
+            JdbcTemplate jdbcTemplate) {
+        this.academicVectorStore = academicVectorStore;
+        this.embeddingModel = embeddingModel;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    /**
+     * 检索学术知识库
+     *
+     * @param query               查询文本
+     * @param topK                返回最相关的 K 个结果
+     * @param similarityThreshold 相似度阈值（0.0-1.0）
+     * @return 检索到的文档片段列表
+     */
+    public List<Map<String, Object>> search(String query, int topK, double similarityThreshold) {
+        log.info("Searching academic knowledge base: query='{}', topK={}, threshold={}", query, topK, similarityThreshold);
+
+        try {
+            SearchRequest searchRequest = SearchRequest.builder()
+                    .query(query)
+                    .topK(topK)
+                    .similarityThreshold(similarityThreshold)
+                    .build();
+
+            List<Document> results = academicVectorStore.similaritySearch(searchRequest);
+
+            List<Map<String, Object>> documents = new ArrayList<>();
+            for (Document doc : results) {
+                Map<String, Object> item = new HashMap<>();
+                item.put("content", doc.getText());
+                item.put("metadata", doc.getMetadata());
+                item.put("score", doc.getMetadata().getOrDefault("distance", 0.0));
+                documents.add(item);
+            }
+
+            log.info("Found {} documents from academic knowledge base", documents.size());
+            return documents;
+
+        } catch (Exception e) {
+            log.warn("Failed to search academic knowledge base: {}", e.getMessage());
+            return new ArrayList<>();
+        }
+    }
+
+    /**
+     * 将论文内容入库（分块 + Embedding + 幂等写入）
+     *
+     * @param paperId       论文唯一标识（arXiv:XXXX.XXXXX 或 PMID:XXXXXXX）
+     * @param title         论文标题
+     * @param authors       作者
+     * @param year          发表年份
+     * @param source        来源（arxiv / pubmed / local）
+     * @param evidenceLevel 证据等级（A/B/C/D）
+     * @param sections      章节内容列表
+     * @param filePath      原始文件路径
+     */
+    public void ingestPaper(String paperId, String title, String authors, int year,
+                            String source, String evidenceLevel,
+                            List<Map<String, String>> sections, String filePath) {
+        log.info("Ingesting paper: id='{}', title='{}', sections={}", paperId, title, sections.size());
+
+        try {
+            List<Document> documents = new ArrayList<>();
+
+            for (int i = 0; i < sections.size(); i++) {
+                Map<String, String> section = sections.get(i);
+                String sectionTitle = section.getOrDefault("heading", "Section " + (i + 1));
+                String sectionContent = section.getOrDefault("content", "");
+
+                if (sectionContent.isEmpty()) continue;
+
+                // 构建元数据
+                Map<String, Object> metadata = new HashMap<>();
+                metadata.put("paperId", paperId);
+                metadata.put("chunkIndex", i);
+                metadata.put("title", title);
+                metadata.put("authors", authors);
+                metadata.put("year", year);
+                metadata.put("source", source);
+                metadata.put("evidenceLevel", evidenceLevel);
+                metadata.put("section", sectionTitle);
+                metadata.put("filePath", filePath);
+                metadata.put("totalChunks", sections.size());
+
+                // 创建文档
+                Document doc = new Document(sectionContent, metadata);
+                documents.add(doc);
+            }
+
+            // 幂等入库：先删除已存在的同 paperId 文档，再插入
+            deleteByPaperId(paperId);
+
+            // 批量添加
+            academicVectorStore.add(documents);
+            log.info("Paper ingested: id='{}', chunks={}", paperId, documents.size());
+
+        } catch (Exception e) {
+            log.error("Failed to ingest paper {}: {}", paperId, e.getMessage());
+        }
+    }
+
+    /**
+     * 将摘要内容入库（用于搜索结果，无需完整论文）
+     *
+     * @param paperId       论文唯一标识
+     * @param title         论文标题
+     * @param authors       作者
+     * @param year          发表年份
+     * @param source        来源
+     * @param evidenceLevel 证据等级
+     * @param abstractText  摘要内容
+     */
+    public void ingestAbstract(String paperId, String title, String authors, int year,
+                               String source, String evidenceLevel, String abstractText) {
+        log.info("Ingesting abstract: id='{}', title='{}'", paperId, title);
+
+        try {
+            Map<String, Object> metadata = new HashMap<>();
+            metadata.put("paperId", paperId);
+            metadata.put("chunkIndex", 0);
+            metadata.put("title", title);
+            metadata.put("authors", authors);
+            metadata.put("year", year);
+            metadata.put("source", source);
+            metadata.put("evidenceLevel", evidenceLevel);
+            metadata.put("section", "Abstract");
+            metadata.put("totalChunks", 1);
+
+            Document doc = new Document(abstractText, metadata);
+
+            // 幂等入库
+            deleteByPaperId(paperId);
+
+            academicVectorStore.add(List.of(doc));
+            log.info("Abstract ingested: id='{}'", paperId);
+
+        } catch (Exception e) {
+            log.error("Failed to ingest abstract {}: {}", paperId, e.getMessage());
+        }
+    }
+
+    /**
+     * 按 paperId 删除已有文档（幂等入库前清理）
+     */
+    private void deleteByPaperId(String paperId) {
+        try {
+            // 使用 JdbcTemplate 直接删除 PGVector 中的记录
+            int deleted = jdbcTemplate.update(
+                    "DELETE FROM academic_vectors WHERE metadata->>'paperId' = ?",
+                    paperId
+            );
+            if (deleted > 0) {
+                log.info("Deleted {} existing chunks for paperId={}", deleted, paperId);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to delete existing chunks for paperId={}: {}", paperId, e.getMessage());
+        }
+    }
+
+    /**
+     * 检查论文是否已入库
+     */
+    public boolean existsByPaperId(String paperId) {
+        try {
+            Integer count = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM academic_vectors WHERE metadata->>'paperId' = ?",
+                    Integer.class, paperId
+            );
+            return count != null && count > 0;
+        } catch (Exception e) {
+            log.warn("Failed to check existence for paperId={}: {}", paperId, e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 获取知识库统计信息
+     */
+    public Map<String, Object> getStats() {
+        Map<String, Object> stats = new HashMap<>();
+        try {
+            Integer totalChunks = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM academic_vectors", Integer.class);
+            stats.put("totalChunks", totalChunks);
+
+            Integer uniquePapers = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(DISTINCT metadata->>'paperId') FROM academic_vectors", Integer.class);
+            stats.put("uniquePapers", uniquePapers);
+
+        } catch (Exception e) {
+            log.warn("Failed to get stats: {}", e.getMessage());
+            stats.put("error", e.getMessage());
+        }
+        return stats;
+    }
+}

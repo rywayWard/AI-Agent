@@ -1,0 +1,599 @@
+package com.ry.ryaiagent.controller;
+
+import com.ry.ryaiagent.agent.academic.AcademicConfig;
+import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
+import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
+import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
+import com.ry.ryaiagent.dto.AcademicRequest;
+import com.ry.ryaiagent.dto.CodeRequest;
+import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
+import com.ry.ryaiagent.service.SessionService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.MediaType;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import reactor.core.publisher.Flux;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Agent 统一控制器
+ * 包含代码工匠 Agent 和学术研究员 Agent 的 SSE 流式接口
+ */
+@RestController
+@RequestMapping("/agent")
+@Tag(name = "Agent API", description = "智能体对话接口")
+@Slf4j
+public class AgentController {
+
+    /**
+     * SSE 事件流媒体类型（明确指定 UTF-8 编码，避免浏览器乱码）
+     */
+    private static final MediaType SSE_UTF8 = MediaType.valueOf("text/event-stream;charset=UTF-8");
+
+    @Resource
+    private CodeCraftsmanConfig codeCraftsmanConfig;
+
+    @Qualifier("codeCraftsmanTools")
+    @Resource
+    private ToolCallback[] codeCraftsmanTools;
+
+    @Qualifier("codeCraftsmanSystemPrompt")
+    @Resource
+    private String codeCraftsmanSystemPrompt;
+
+    private final ObjectProvider<AcademicConfig> academicConfigProvider;
+
+    private final ObjectProvider<ToolCallback[]> academicResearcherToolsProvider;
+
+    private final ObjectProvider<String> academicResearcherSystemPromptProvider;
+
+    private final ObjectProvider<AcademicKnowledgeBase> academicKnowledgeBaseProvider;
+
+    private final SessionService sessionService;
+
+    public AgentController(
+            @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
+            @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
+            ObjectProvider<AcademicConfig> academicConfigProvider,
+            ObjectProvider<AcademicKnowledgeBase> academicKnowledgeBaseProvider,
+            SessionService sessionService) {
+        this.academicResearcherToolsProvider = academicResearcherToolsProvider;
+        this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
+        this.academicConfigProvider = academicConfigProvider;
+        this.academicKnowledgeBaseProvider = academicKnowledgeBaseProvider;
+        this.sessionService = sessionService;
+    }
+
+    @Resource
+    private ChatModel dashscopeChatModel;
+
+    @Value("${app.code-craftsman.workspace-dir:${user.dir}/workspace/code-craftsman}")
+    private String codeWorkspaceDir;
+
+    @Value("${app.academic-researcher.workspace-dir:${user.dir}/workspace/academic-researcher}")
+    private String academicWorkspaceDir;
+
+    @Value("${app.agent.sse-timeout:300000}")
+    private long sseTimeout;
+
+    /**
+     * 文件上传接口
+     */
+    @Operation(summary = "上传代码文件", description = "上传代码文件到代码工匠工作目录")
+    @PostMapping("/code/upload")
+    public Map<String, Object> uploadFile(@RequestParam("file") MultipartFile file) {
+        Map<String, Object> result = new HashMap<>();
+        if (file.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "文件为空");
+            return result;
+        }
+
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+            result.put("success", false);
+            result.put("message", "非法文件名");
+            return result;
+        }
+
+        try {
+            Path workspace = Paths.get(codeWorkspaceDir).toAbsolutePath().normalize();
+            Files.createDirectories(workspace);
+            Path dest = workspace.resolve(fileName);
+            file.transferTo(dest.toFile());
+
+            log.info("文件上传成功: {} -> {}", fileName, dest);
+            result.put("success", true);
+            result.put("filePath", fileName);
+            result.put("message", "上传成功");
+            result.put("size", file.getSize());
+            return result;
+        } catch (IOException e) {
+            log.error("文件上传失败: {}", e.getMessage());
+            result.put("success", false);
+            result.put("message", "上传失败: " + e.getMessage());
+            return result;
+        }
+    }
+
+    /**
+     * 代码工匠 Agent SSE 流式接口（POST 方式）
+     */
+    @Operation(summary = "代码工匠对话（SSE流式）", description = "与代码工匠Agent进行对话，返回结构化SSE事件流")
+    @PostMapping(value = "/code/chat", produces = "text/event-stream;charset=UTF-8")
+    public Flux<String> chatWithCodeCraftsman(@RequestBody CodeRequest request) {
+        log.info("Code Craftsman chat request: message='{}', chatId='{}'",
+                request.getMessage() != null ? request.getMessage().substring(0, Math.min(50, request.getMessage().length())) : "null",
+                request.getChatId());
+
+        if (request.getMessage() == null || request.getMessage().trim().isEmpty()) {
+            return Flux.just("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}");
+        }
+
+        // 用户消息即时落库
+        String sessionId = request.getChatId();
+        if (sessionId != null && !sessionId.isEmpty()) {
+            try {
+                sessionService.saveMessage(sessionId, "code_craftsman", "user",
+                        request.getMessage(), "user_message", 0);
+            } catch (Exception e) {
+                log.warn("Failed to save user message: {}", e.getMessage());
+            }
+        }
+
+        CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
+                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+        );
+
+        // 累积完整 AI 回复，流结束后一次性落库
+        StringBuilder fullResponse = new StringBuilder();
+        AtomicReference<Integer> lastStep = new AtomicReference<>(0);
+
+        return agent.runFlux(request.getMessage())
+                .doOnNext(data -> {
+                    try {
+                        // 尝试解析 JSON 提取 answer 内容
+                        if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                            try {
+                                var node = mapper.readTree(data);
+                                if (node.has("content")) {
+                                    fullResponse.append(node.get("content").asText());
+                                }
+                                if (node.has("step")) {
+                                    lastStep.set(node.get("step").asInt());
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception ignored) {}
+                })
+                .doOnComplete(() -> {
+                    // 流结束后一次性保存完整 AI 回复
+                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
+                                    fullResponse.toString(), "answer", lastStep.get());
+                        } catch (Exception e) {
+                            log.warn("Failed to save assistant message: {}", e.getMessage());
+                        }
+                    }
+                })
+                .doOnError(err -> {
+                    log.warn("SSE stream error, saving partial response: {}", err.getMessage());
+                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
+                                    fullResponse.toString(), "answer_partial", lastStep.get());
+                        } catch (Exception ignored) {}
+                    }
+                });
+    }
+
+    /**
+     * 代码工匠 Agent SSE 流式接口（GET 方式，兼容前端 EventSource）
+     */
+    @Operation(summary = "代码工匠对话（GET SSE流式）", description = "GET方式与代码工匠Agent对话，返回标准SSE事件流")
+    @GetMapping(value = "/code/chat/sse", produces = "text/event-stream;charset=UTF-8")
+    public Flux<ServerSentEvent<String>> chatWithCodeCraftsmanSse(
+            @RequestParam String message,
+            @RequestParam(required = false) String sessionId) {
+        log.info("Code Craftsman SSE chat request: message='{}'",
+                message.substring(0, Math.min(50, message.length())));
+
+        if (message == null || message.trim().isEmpty()) {
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
+                    .build());
+        }
+
+        // 用户消息即时落库
+        if (sessionId != null && !sessionId.isEmpty()) {
+            try {
+                sessionService.saveMessage(sessionId, "code_craftsman", "user",
+                        message, "user_message", 0);
+            } catch (Exception e) {
+                log.warn("Failed to save user message: {}", e.getMessage());
+            }
+        }
+
+        CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
+                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+        );
+
+        // 累积完整 AI 回复
+        StringBuilder fullResponse = new StringBuilder();
+        AtomicReference<Integer> lastStep = new AtomicReference<>(0);
+
+        return agent.runFlux(message)
+                .doOnNext(data -> {
+                    try {
+                        if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                            try {
+                                var node = mapper.readTree(data);
+                                if (node.has("content")) {
+                                    fullResponse.append(node.get("content").asText());
+                                }
+                                if (node.has("step")) {
+                                    lastStep.set(node.get("step").asInt());
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception ignored) {}
+                })
+                .doOnComplete(() -> {
+                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
+                                    fullResponse.toString(), "answer", lastStep.get());
+                        } catch (Exception e) {
+                            log.warn("Failed to save assistant message: {}", e.getMessage());
+                        }
+                    }
+                })
+                // ★ 检测 SSE 连接断开（前端点击停止按钮关闭 EventSource），设置 Agent cancelled 标志
+                .doOnCancel(() -> {
+                    log.info("CodeCraftsman SSE connection cancelled by client, setting agent cancelled flag");
+                    agent.setCancelled(true);
+                    // 保存已有 answer 片段
+                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
+                                    fullResponse.toString(), "answer_partial", lastStep.get());
+                        } catch (Exception ignored) {}
+                    }
+                })
+                .map(data -> ServerSentEvent.<String>builder()
+                        .event("message")
+                        .data(data)
+                        .build());
+    }
+
+    /**
+     * 代码工匠 Agent SSE 流式接口（SseEmitter 方式，兼容旧版前端）
+     */
+    @Operation(summary = "代码工匠对话（SseEmitter）", description = "SseEmitter方式与代码工匠Agent对话，兼容旧版前端")
+    @GetMapping(value = "/code/chat/emitter")
+    public SseEmitter chatWithCodeCraftsmanEmitter(@RequestParam String message) {
+        log.info("Code Craftsman Emitter chat request: message='{}'",
+                message.substring(0, Math.min(50, message.length())));
+
+        SseEmitter sseEmitter = new SseEmitter(sseTimeout);
+
+        CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
+                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+        );
+
+        agent.runFlux(message)
+                .subscribe(
+                        data -> {
+                            try {
+                                sseEmitter.send(data);
+                            } catch (Exception e) {
+                                sseEmitter.completeWithError(e);
+                            }
+                        },
+                        sseEmitter::completeWithError,
+                        sseEmitter::complete
+                );
+
+        sseEmitter.onTimeout(() -> log.warn("CodeCraftsman SSE connection timeout"));
+        sseEmitter.onCompletion(() -> log.info("CodeCraftsman SSE connection completed"));
+
+        return sseEmitter;
+    }
+
+    // ==================== 学术研究员 Agent 接口 ====================
+
+    /**
+     * 学术研究员 Agent SSE 流式接口（POST 方式）
+     */
+    @Operation(summary = "学术研究员对话（SSE流式）", description = "与学术研究员Agent进行对话，返回结构化SSE事件流")
+    @PostMapping(value = "/academic/chat", produces = "text/event-stream;charset=UTF-8")
+    public Flux<String> chatWithAcademicResearcher(@RequestBody AcademicRequest request) {
+        log.info("Academic Researcher chat request: message='{}', chatId='{}', pdfFilePath='{}'",
+                request.getMessage() != null ? request.getMessage().substring(0, Math.min(50, request.getMessage().length())) : "null",
+                request.getChatId(),
+                request.getPdfFilePath());
+
+        if (request.getMessage() == null || request.getMessage().trim().isEmpty()) {
+            return Flux.just("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}");
+        }
+
+        // 用户消息即时落库
+        String sessionId = request.getChatId();
+        if (sessionId != null && !sessionId.isEmpty()) {
+            try {
+                sessionService.saveMessage(sessionId, "academic_researcher", "user",
+                        request.getMessage(), "user_message", 0);
+            } catch (Exception e) {
+                log.warn("Failed to save user message: {}", e.getMessage());
+            }
+        }
+
+        // 如果用户上传了 PDF，自动解析并入库
+        String userPrompt = request.getMessage();
+        if (request.getPdfFilePath() != null && !request.getPdfFilePath().isEmpty()) {
+            userPrompt = "[用户已上传论文: " + request.getPdfFilePath() + "]\n\n" + userPrompt;
+        }
+
+        try {
+            AcademicResearcherAgent agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
+                    academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
+            );
+
+            // 累积完整 AI 回复
+            StringBuilder fullResponse = new StringBuilder();
+            AtomicReference<Integer> lastStep = new AtomicReference<>(0);
+
+            return agent.runFlux(userPrompt)
+                    .doOnNext(data -> {
+                        try {
+                            if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                                try {
+                                    var node = mapper.readTree(data);
+                                    if (node.has("content")) {
+                                        fullResponse.append(node.get("content").asText());
+                                    }
+                                    if (node.has("step")) {
+                                        lastStep.set(node.get("step").asInt());
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                        } catch (Exception ignored) {}
+                    })
+                    .doOnComplete(() -> {
+                        if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                            try {
+                                sessionService.saveMessage(sessionId, "academic_researcher", "assistant",
+                                        fullResponse.toString(), "answer", lastStep.get());
+                            } catch (Exception e) {
+                                log.warn("Failed to save assistant message: {}", e.getMessage());
+                            }
+                        }
+                    });
+        } catch (Exception e) {
+            log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
+            return Flux.just("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\",\"step\":0}");
+        }
+    }
+
+    /**
+     * 学术研究员 Agent SSE 流式接口（GET 方式，兼容前端 EventSource）
+     */
+    @Operation(summary = "学术研究员对话（GET SSE流式）", description = "GET方式与学术研究员Agent对话，返回标准SSE事件流")
+    @GetMapping(value = "/academic/chat/sse", produces = "text/event-stream;charset=UTF-8")
+    public Flux<ServerSentEvent<String>> chatWithAcademicResearcherSse(
+            @RequestParam String message,
+            @RequestParam(required = false) String sessionId) {
+        log.info("Academic Researcher SSE chat request: message='{}'",
+                message.substring(0, Math.min(50, message.length())));
+
+        if (message == null || message.trim().isEmpty()) {
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
+                    .build());
+        }
+
+        // 用户消息即时落库
+        if (sessionId != null && !sessionId.isEmpty()) {
+            try {
+                sessionService.saveMessage(sessionId, "academic_researcher", "user",
+                        message, "user_message", 0);
+            } catch (Exception e) {
+                log.warn("Failed to save user message: {}", e.getMessage());
+            }
+        }
+
+        try {
+            AcademicResearcherAgent agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
+                    academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
+            );
+
+            // 累积完整 AI 回复
+            StringBuilder fullResponse = new StringBuilder();
+            AtomicReference<Integer> lastStep = new AtomicReference<>(0);
+
+            return agent.runFlux(message)
+                    .doOnNext(data -> {
+                        try {
+                            if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                                try {
+                                    var node = mapper.readTree(data);
+                                    if (node.has("content")) {
+                                        fullResponse.append(node.get("content").asText());
+                                    }
+                                    if (node.has("step")) {
+                                        lastStep.set(node.get("step").asInt());
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                        } catch (Exception ignored) {}
+                    })
+                    .doOnComplete(() -> {
+                        if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                            try {
+                                sessionService.saveMessage(sessionId, "academic_researcher", "assistant",
+                                        fullResponse.toString(), "answer", lastStep.get());
+                            } catch (Exception e) {
+                                log.warn("Failed to save assistant message: {}", e.getMessage());
+                            }
+                        }
+                    })
+                    // ★ 检测 SSE 连接断开（前端点击停止按钮关闭 EventSource），设置 Agent cancelled 标志
+                    .doOnCancel(() -> {
+                        log.info("AcademicResearcher SSE connection cancelled by client, setting agent cancelled flag");
+                        agent.setCancelled(true);
+                        // 保存已有 answer 片段
+                        if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                            try {
+                                sessionService.saveMessage(sessionId, "academic_researcher", "assistant",
+                                        fullResponse.toString(), "answer_partial", lastStep.get());
+                            } catch (Exception ignored) {}
+                        }
+                    })
+                    .map(data -> ServerSentEvent.<String>builder()
+                            .event("message")
+                            .data(data)
+                            .build());
+        } catch (Exception e) {
+            log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\"}")
+                    .build());
+        }
+    }
+
+    /**
+     * 学术研究员 Agent SSE 流式接口（SseEmitter 方式）
+     */
+    @Operation(summary = "学术研究员对话（SseEmitter）", description = "SseEmitter方式与学术研究员Agent对话")
+    @GetMapping(value = "/academic/chat/emitter")
+    public SseEmitter chatWithAcademicResearcherEmitter(@RequestParam String message) {
+        log.info("Academic Researcher Emitter chat request: message='{}'",
+                message.substring(0, Math.min(50, message.length())));
+
+        SseEmitter sseEmitter = new SseEmitter(sseTimeout);
+
+        try {
+            AcademicResearcherAgent agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
+                    academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
+            );
+
+            agent.runFlux(message)
+                    .subscribe(
+                            data -> {
+                                try {
+                                    sseEmitter.send(data);
+                                } catch (Exception e) {
+                                    sseEmitter.completeWithError(e);
+                                }
+                            },
+                            sseEmitter::completeWithError,
+                            sseEmitter::complete
+                    );
+        } catch (Exception e) {
+            log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
+            try {
+                sseEmitter.send("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\"}");
+            } catch (Exception ignored) {}
+            sseEmitter.complete();
+        }
+
+        sseEmitter.onTimeout(() -> log.warn("AcademicResearcher SSE connection timeout"));
+        sseEmitter.onCompletion(() -> log.info("AcademicResearcher SSE connection completed"));
+
+        return sseEmitter;
+    }
+
+    /**
+     * 学术论文 PDF 上传接口
+     */
+    @Operation(summary = "上传学术论文PDF", description = "上传学术论文PDF到工作目录，自动解析并入库到知识库")
+    @PostMapping("/academic/upload")
+    public Map<String, Object> uploadAcademicPDF(@RequestParam("file") MultipartFile file) {
+        Map<String, Object> result = new HashMap<>();
+        if (file.isEmpty()) {
+            result.put("success", false);
+            result.put("message", "文件为空");
+            return result;
+        }
+
+        String fileName = file.getOriginalFilename();
+        if (fileName == null || fileName.contains("..") || fileName.contains("/") || fileName.contains("\\")) {
+            result.put("success", false);
+            result.put("message", "非法文件名");
+            return result;
+        }
+        if (!fileName.toLowerCase().endsWith(".pdf")) {
+            result.put("success", false);
+            result.put("message", "仅支持 PDF 文件上传");
+            return result;
+        }
+
+        try {
+            Path workspace = Paths.get(academicWorkspaceDir, "papers").toAbsolutePath().normalize();
+            Files.createDirectories(workspace);
+            Path dest = workspace.resolve(fileName);
+            file.transferTo(dest.toFile());
+
+            log.info("学术论文上传成功: {} -> {}", fileName, dest);
+
+            result.put("success", true);
+            result.put("filePath", "papers/" + fileName);
+            result.put("message", "上传成功");
+            result.put("size", file.getSize());
+            return result;
+
+        } catch (IOException e) {
+            log.error("学术论文上传失败: {}", e.getMessage());
+            result.put("success", false);
+            result.put("message", "上传失败: " + e.getMessage());
+            return result;
+        }
+    }
+
+    /**
+     * 学术知识库统计接口
+     */
+    @Operation(summary = "学术知识库统计", description = "获取学术知识库的文档数量和论文数量统计")
+    @GetMapping("/academic/stats")
+    public Map<String, Object> getAcademicStats() {
+        try {
+            AcademicKnowledgeBase kb = academicKnowledgeBaseProvider.getIfAvailable();
+            if (kb != null) {
+                return kb.getStats();
+            }
+            Map<String, Object> result = new HashMap<>();
+            result.put("error", "Academic Knowledge Base not available");
+            return result;
+        } catch (Exception e) {
+            log.warn("Failed to get academic stats: {}", e.getMessage());
+            Map<String, Object> result = new HashMap<>();
+            result.put("error", "Database connection failed: " + e.getMessage());
+            return result;
+        }
+    }
+}

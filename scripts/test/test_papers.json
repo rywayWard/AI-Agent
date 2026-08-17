@@ -1,0 +1,161 @@
+[
+  {
+    "paperId": "arXiv:1706.03762",
+    "title": "Attention Is All You Need",
+    "authors": "Vaswani, Shazeer, Parmar, Uszkoreit, Jones, Gomez, Kaiser, Polosukhin",
+    "year": 2017,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "The dominant sequence transduction models are based on complex recurrent or convolutional neural networks that include an encoder and a decoder. The best performing models also connect the encoder and decoder through an attention mechanism. We propose a new simple network architecture, the Transformer, based solely on attention mechanisms, dispensing with recurrence and convolutions entirely. Experiments on two machine translation tasks show these models to be superior in quality while being more parallelizable and requiring significantly less time to train.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Recurrent neural networks, long short-term memory and gated recurrent neural networks in particular, have been firmly established as state of the art approaches in sequence modeling and transduction problems such as language modeling and machine translation. Numerous efforts have continued to push the boundaries of recurrent language models and encoder-decoder architectures. Recurrent models typically factor computation along the symbol positions of the input and output sequences. This inherently sequential nature precludes parallelization within training examples, which becomes critical at longer sequence lengths."},
+      {"heading": "2 Background", "content": "The goal of reducing sequential computation also forms the foundation of the Extended Neural GPU, ByteNet and ConvS2S, all of which use convolutional neural networks as basic building block. In these models, the number of operations required to relate signals from two arbitrary input or output positions grows in the distance between positions. This makes it more difficult to learn dependencies between distant positions. In the Transformer this is reduced to a constant number of operations, albeit at the cost of reduced effective resolution due to averaging attention-weighted positions."},
+      {"heading": "3 Model Architecture", "content": "The Transformer follows this overall architecture using stacked self-attention and point-wise, fully connected layers for both the encoder and decoder. The encoder is composed of a stack of N=6 identical layers. Each layer has two sub-layers. The first is a multi-head self-attention mechanism, and the second is a simple, position-wise fully connected feed-forward network. We employ a residual connection around each of the two sub-layers, followed by layer normalization."},
+      {"heading": "3.1 Scaled Dot-Product Attention", "content": "The attention function can be described as mapping a query and a set of key-value pairs to an output. The output is computed as a weighted sum of the values, where the weight assigned to each value is computed by a compatibility function of the query with the corresponding key. We call our particular attention Scaled Dot-Product Attention. The input consists of queries and keys of dimension d_k, and values of dimension d_v. We compute the dot products of the query with all keys, divide each by sqrt(d_k), and apply a softmax function."},
+      {"heading": "3.2 Multi-Head Attention", "content": "Instead of performing a single attention function with d_model-dimensional keys, values and queries, it is found to be beneficial to linearly project the queries, keys and values h times with different, learned linear projections. Multi-head attention allows the model to jointly attend to information from different representation subspaces at different positions. With a single attention head, averaging inhibits this."},
+      {"heading": "4 Training", "content": "We trained on the standard WMT 2014 English-German dataset consisting of about 4.5 million sentence pairs. Training took 3.5 days on 8 P100 GPUs. We used the Adam optimizer with beta_1=0.9, beta_2=0.98 and epsilon=10^-9. We varied the learning rate over the course of training, increasing it linearly for the first warmup_steps training steps, and decreasing it thereafter proportionally to the inverse square root of the step number."},
+      {"heading": "5 Conclusion", "content": "We presented the Transformer, the first sequence transduction model based entirely on attention, replacing the recurrent layers most commonly used in encoder-decoder architectures with multi-headed self-attention. For translation tasks, the Transformer can be trained significantly faster than architectures based on recurrent or convolutional layers."}
+    ]
+  },
+  {
+    "paperId": "arXiv:1810.04805",
+    "title": "BERT: Pre-training of Deep Bidirectional Transformers for Language Understanding",
+    "authors": "Devlin, Chang, Lee, Toutanova",
+    "year": 2019,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We introduce a new language representation model called BERT, which stands for Bidirectional Encoder Representations from Transformers. Unlike recent language representation models, BERT is designed to pre-train deep bidirectional representations from unlabeled text by jointly conditioning on both left and right context in all layers. BERT obtains new state-of-the-art results on eleven natural language processing tasks.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Language model pre-training has been shown to be effective for improving many natural language processing tasks. There are two existing strategies for applying pre-trained language representations to downstream tasks: feature-based and fine-tuning. The feature-based approach uses task-specific architectures that include the pre-trained representations as additional features. The fine-tuning approach introduces minimal task-specific parameters, and is trained on the downstream tasks by simply fine-tuning all pre-trained parameters."},
+      {"heading": "2 BERT Architecture", "content": "BERT model architecture is a multi-layer bidirectional Transformer encoder. We denote the number of layers as L, the hidden size as H, and the number of self-attention heads as A. We primarily report results on two model sizes: BERT_BASE (L=12, H=768, A=12, 110M params) and BERT_LARGE (L=24, H=1024, A=16, 340M params)."},
+      {"heading": "3 Pre-training BERT", "content": "We use two unsupervised tasks for pre-training BERT. Task 1: Masked Language Modeling (MLM) randomly masks some tokens from the input, and the objective is to predict the original vocabulary id of the masked word. Task 2: Next Sentence Prediction (NSP) trains a binarized next sentence prediction task that can be trivially generated from any monolingual corpus."},
+      {"heading": "4 Experiments", "content": "BERT obtains new state-of-the-art results on eleven NLP tasks. On GLUE, BERT_LARGE obtains 80.5%. On SQuAD v1.1, BERT obtains F1 of 93.2%. On SQuAD v2.0, F1 of 86.5%. On SWAG, accuracy of 86.3%."},
+      {"heading": "5 Conclusion", "content": "We introduced BERT, a new language representation model designed to pre-train deep bidirectional representations from unlabeled text. BERT can be fine-tuned with just one additional output layer to create state-of-the-art models for a wide range of tasks."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2005.14165",
+    "title": "GPT-3: Language Models are Few-Shot Learners",
+    "authors": "Brown, Mann, Ryder, Subbiah, Kaplan, Dhariwal, Neelakantan, Shyam, Sastry, Askell",
+    "year": 2020,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We demonstrate that scaling up language models greatly improves task-agnostic, few-shot performance. We train GPT-3, an autoregressive language model with 175 billion parameters, and test its performance in the few-shot setting. GPT-3 achieves strong performance on many NLP datasets, including translation, question-answering, and cloze tasks.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "NLP systems have traditionally been designed to perform a single task. An alternative approach is to pre-train a model on a large amount of unlabeled text, then fine-tune it on the target task. More recently, meta-learning approaches have shown that large language models can learn new tasks from just a few examples, without any gradient updates."},
+      {"heading": "2 Approach", "content": "We train GPT-3 with 175 billion parameters, an autoregressive language model. We use the same model and architecture as GPT-2, with the exception that we use alternating dense and locally banded sparse attention patterns. The context window size is 2048 tokens. Training data is a mixture of filtered Common Crawl, WebText2, Books1, Books2, and Wikipedia."},
+      {"heading": "3 Results", "content": "GPT-3 achieves strong performance on many NLP datasets. On language modeling, GPT-3 reduces perplexity on Penn Tree Bank by 15%. On closed-book QA, GPT-3 achieves 71.2% on TriviaQA. On translation, GPT-3 achieves 25.2 BLEU on WMT Fr-En. On SuperGLUE, GPT-3 achieves 71.8%. On arithmetic, GPT-3 can perform 3-digit addition with 80% accuracy."},
+      {"heading": "4 Conclusion", "content": "We trained GPT-3, a 175B parameter autoregressive language model, and demonstrated that it performs well on a wide range of tasks in the few-shot setting. Our results suggest that very large language models can be a useful ingredient in building more general AI systems."}
+    ]
+  },
+  {
+    "paperId": "arXiv:1409.0473",
+    "title": "Neural Machine Translation by Jointly Learning to Align and Translate",
+    "authors": "Bahdanau, Cho, Bengio",
+    "year": 2015,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "Neural machine translation aims at building a single neural network that can be jointly tuned to maximize the translation performance. We conjecture that the use of a fixed-length vector is a bottleneck in improving the performance of this basic encoder-decoder architecture, and propose to extend this by allowing a model to automatically soft-search for parts of a source sentence that are relevant to predicting a target word.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Neural machine translation aims at building a single neural network that can be jointly tuned to maximize the translation performance. The encoder-decoder approach has emerged as a promising approach. An encoder reads and encodes a source sentence into a fixed-length vector. A decoder then outputs a translation from the encoded vector. The whole system is jointly trained to maximize the probability of a correct translation."},
+      {"heading": "2 Model Architecture", "content": "The proposed approach seeks to extend the basic encoder-decoder by allowing a model to automatically soft-search for parts of a source sentence that are relevant to predicting a target word. The encoder does not need to encode the full source sentence into a fixed-length vector. Instead, it encodes the source sentence into a sequence of vectors, and the decoder chooses an adaptive subset of these vectors."},
+      {"heading": "3 Attention Mechanism", "content": "The attention mechanism computes a context vector c_i for each target word y_i as a weighted sum of the encoder hidden states. The weight of each hidden state is computed by an alignment model which scores how well the input at position j and the output at position i match. The alignment model is a feedforward neural network jointly trained with all other components."},
+      {"heading": "4 Experiments", "content": "On the WMT 2014 English-French dataset, the proposed approach achieves a BLEU score of 28.45, significantly outperforming the basic encoder-decoder which only achieves 17.75. The model also shows improved performance on long sentences, since the fixed-length vector bottleneck is more severe for longer inputs."},
+      {"heading": "5 Conclusion", "content": "We proposed an extension to the encoder-decoder approach that learns to align and translate jointly. The proposed approach does not require the encoder to compress the entire source sentence into a fixed-length vector, but instead allows the model to soft-search for relevant parts of the source sentence. This approach significantly improves translation performance."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2012.14947",
+    "title": "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks",
+    "authors": "Lewis, Perez, Piktus, Petroni, Karpukhin, Goyal, Kuttler, Lewis, Yih, Rocktaschel",
+    "year": 2020,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We explore a general-purpose fine-tuning recipe for retrieval-augmented generation (RAG) - models which combine pre-trained parametric and non-parametric memory for language generation. We evaluate RAG models on a wide variety of knowledge-intensive NLP tasks and achieve state-of-the-art results on three QA tasks.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Pre-trained language models encode world knowledge in their parameters, but this knowledge is implicitly stored, making it difficult to analyze or update. Non-parametric memory, in the form of a retrieval corpus, provides a complementary approach: knowledge is stored explicitly and can be easily updated. We propose RAG, which combines parametric and non-parametric memory for language generation."},
+      {"heading": "2 RAG Architecture", "content": "RAG models combine a retriever and a generator. The retriever is a Dense Passage Retriever (DPR) which encodes queries and documents into dense vectors and retrieves the top-k most relevant documents. The generator is a pre-trained seq2seq model (BART) that conditions on the retrieved documents. We consider two RAG variants: RAG-Sequence and RAG-Token."},
+      {"heading": "3 Training", "content": "RAG models are trained end-to-end, with the retriever and generator jointly trained. The retriever is initialized with a pre-trained DPR model, and the generator is initialized with a pre-trained BART model. We use the standard cross-entropy loss for the generator, and the retriever is trained with the gradient from the generator."},
+      {"heading": "4 Experiments", "content": "On open-domain QA (Natural Questions, TriviaQA, WebQuestions), RAG achieves new state-of-the-art results. On Jeopardy question generation, RAG produces more specific and factual questions than BART. On fact verification (FEVER), RAG outperforms the best published models. RAG-Token generally outperforms RAG-Sequence."},
+      {"heading": "5 Conclusion", "content": "We presented RAG, a retrieval-augmented generation model that combines parametric and non-parametric memory. RAG achieves state-of-the-art results on several knowledge-intensive NLP tasks. The ability to retrieve and condition on external knowledge is crucial for tasks that require up-to-date or specialized information."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2203.02155",
+    "title": "Training language models to follow instructions with human feedback",
+    "authors": "Ouyang, Wu, Jiang, Almeida, Wainwright, Mishkin, Zhang, Agarwal, Slama, Ray",
+    "year": 2022,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We show an avenue for aligning language models with human intent by fine-tuning them on human-written demonstrations of desired outputs, and then further fine-tuning with human preferences using reinforcement learning from human feedback (RLHF). The resulting model, InstructGPT, is preferred over the 175B GPT-3 by human labelers.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Large language models trained on internet text exhibit a wide range of capabilities, but they are not always helpful, truthful, or harmless. The key challenge is to align these models with human values and intentions. We propose a method for aligning language models with human intent using a combination of supervised fine-tuning and reinforcement learning from human feedback."},
+      {"heading": "2 Method", "content": "Our method consists of three steps. Step 1: Collect demonstration data and train a supervised policy. Step 2: Collect comparison data and train a reward model. Step 3: Optimize a policy against the reward model using PPO. We use the reward model as a reward function and fine-tune the supervised policy to maximize this reward."},
+      {"heading": "3 Experiments", "content": "On helpfulness, InstructGPT outputs are preferred over GPT-3 outputs by 85% of labelers. On truthfulness, InstructGPT achieves 0.43 average truthfulness compared to 0.23 for GPT-3. On harmlessness, InstructGPT produces fewer toxic outputs. InstructGPT also generalizes to the preferences of held-out labelers."},
+      {"heading": "4 Conclusion", "content": "Fine-tuning language models with human feedback significantly improves their alignment with human intent. InstructGPT is preferred over GPT-3 by human labelers across a wide range of tasks, and shows improvements in truthfulness and harmlessness."}
+    ]
+  },
+  {
+    "paperId": "arXiv:1908.10084",
+    "title": "Dense Passage Retrieval for Open-Domain Question Answering",
+    "authors": "Karpukhin, Oguz, Min, Lewis, Wu, Edunov, Chen, Yih",
+    "year": 2020,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We propose a simple dual-encoder approach for dense passage retrieval (DPR) that uses two independent BERT encoders for queries and passages, trained with in-batch negatives. DPR outperforms BM25 by a large margin, achieving 79.4% top-21 accuracy on Natural Questions and 78.4% on TriviaQA.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Open-domain question answering relies on efficient passage retrieval. Traditional retrieval methods like BM25 use term-matching heuristics, which can fail when the query and the passage use different vocabulary to express the same concept. We propose DPR, a dual-encoder approach for dense passage retrieval."},
+      {"heading": "2 Dense Passage Retrieval", "content": "DPR uses two independent BERT encoders for queries and passages. Given a query q and a passage p, we encode them independently and compute the relevance score as the dot product of their embeddings. We train the encoders using a contrastive loss, where positive examples are passages that contain the answer, and negative examples are randomly sampled passages."},
+      {"heading": "3 Training", "content": "We train DPR on three QA datasets: Natural Questions, TriviaQA, and MS MARCO. We use the Adam optimizer with a learning rate of 2e-5 and a batch size of 128. We also experiment with hard negative mining, where we use BM25 to find passages that are similar to the query but do not contain the answer."},
+      {"heading": "4 Results", "content": "DPR significantly outperforms BM25 on all three QA benchmarks. On Natural Questions, DPR achieves 79.4% top-21 accuracy compared to 73.7% for BM25. On TriviaQA, DPR achieves 78.4% compared to 74.1%. The retrieval latency of DPR is also significantly lower than BM25."},
+      {"heading": "5 Conclusion", "content": "DPR outperforms BM25 on several QA benchmarks and is more efficient in terms of retrieval latency, as dense vectors can be efficiently searched using approximate nearest neighbor algorithms like FAISS. DPR is a promising approach for open-domain QA and other retrieval tasks."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2104.08691",
+    "title": "Efficiently Scaling Transformer Inference",
+    "authors": "Pope, Douglas, Chowdhery, Devlin, Bradbury, Heek, Xiao, Agrawal, Dean",
+    "year": 2022,
+    "source": "arxiv",
+    "evidenceLevel": "B",
+    "abstract": "We present a framework for analyzing the performance of transformer inference. We introduce Multi-Query Attention (MQA) that significantly reduces the memory bandwidth requirements of the attention mechanism. Our proposed techniques enable efficient inference of large transformer models, achieving up to 10x speedup.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Transformer models have grown rapidly in size, with the largest models now containing hundreds of billions of parameters. The inference cost is equally important for practical deployment. We analyze the performance characteristics of transformer inference and show that the bottleneck shifts from compute to memory as model size increases."},
+      {"heading": "2 Multi-Query Attention", "content": "We propose Multi-Query Attention (MQA), a variant of multi-head attention that uses a single key and value head shared across all query heads. In standard multi-head attention, the key and value projections produce H separate heads. In MQA, the key and value projections produce a single head, reducing memory bandwidth requirements by a factor of H."},
+      {"heading": "3 Efficient Inference", "content": "We present several techniques for efficient transformer inference: operator fusion, quantization, KV-caching, and speculative decoding. These techniques combined can achieve up to 10x speedup compared to the standard implementation."},
+      {"heading": "4 Results", "content": "On the 540B model, Multi-Query Attention reduces inference latency by 3.2x. Combined with KV-caching and quantization, the total speedup is 10x. MQA has minimal impact on model quality, with less than 0.5% degradation on downstream tasks."},
+      {"heading": "5 Conclusion", "content": "Multi-Query Attention is the most impactful technique for large models, reducing the memory bandwidth requirements of the attention mechanism. Combined with KV-caching and quantization, our techniques enable efficient inference of large transformer models."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2305.14314",
+    "title": "LLM+P: Empowering Large Language Models with Optimal Planning Proficiency",
+    "authors": "Liu, Jiang, Lin, Azerbayev, Zhang, Hably, Stone",
+    "year": 2023,
+    "source": "arxiv",
+    "evidenceLevel": "B",
+    "abstract": "We propose LLM+P, a framework that empowers LLMs with optimal planning proficiency by integrating them with classical planners. LLM+P takes a natural language planning problem as input, translates it into PDDL, uses a classical planner to solve it, and then translates the solution back into natural language. LLM+P significantly outperforms LLMs alone on complex planning tasks.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "Large language models often fail at complex planning tasks that require multi-step reasoning. Classical planners are guaranteed to find optimal solutions but require formal problem descriptions. We propose LLM+P, which bridges the gap by using LLMs to translate between natural language and formal planning languages."},
+      {"heading": "2 LLM+P Framework", "content": "LLM+P consists of four steps: 1) The LLM translates a natural language planning problem into PDDL. 2) The LLM generates a PDDL domain description. 3) A classical planner (e.g., Fast Downward) solves the PDDL problem. 4) The LLM translates the plan back into natural language."},
+      {"heading": "3 Experiments", "content": "On Blocksworld, LLM+P achieves 100% success rate, compared to 30% for GPT-4 and 10% for ChatGPT. On Barman, LLM+P achieves 95% success rate. On Tyreworld, LLM+P achieves 100% success rate. The improvement is more pronounced for more complex tasks."},
+      {"heading": "4 Conclusion", "content": "LLM+P significantly outperforms LLMs alone on complex planning tasks. Combining LLMs with specialized tools is a promising direction for building more capable AI systems."}
+    ]
+  },
+  {
+    "paperId": "arXiv:2401.15884",
+    "title": "Mamba: Linear-Time Sequence Modeling with Selective State Spaces",
+    "authors": "Gu, Dao",
+    "year": 2024,
+    "source": "arxiv",
+    "evidenceLevel": "A",
+    "abstract": "We identify a key weakness of existing subquadratic-time architectures: their inability to perform content-based reasoning. We propose selective state spaces (S6), which allow the model to selectively propagate or forget information along the sequence length dimension depending on the input token. Mamba achieves linear-time complexity and competitive performance on language modeling tasks.",
+    "sections": [
+      {"heading": "1 Introduction", "content": "The Transformer architecture and its core attention mechanism have been the dominant paradigm in deep learning. However, the quadratic complexity of attention limits its applicability to long sequences. Several subquadratic-time architectures have been proposed, but they lack the ability to perform content-based reasoning. We propose selective state spaces, which combine the efficiency of SSMs with the content-based reasoning ability of attention."},
+      {"heading": "2 Selective State Spaces", "content": "The key innovation in Mamba is the selective mechanism, which allows the model to selectively propagate or forget information based on the input. In standard SSMs, the transition matrices A, B, and C are fixed. In Mamba, we make B and C input-dependent, allowing the model to decide whether to incorporate the current input into the state or to ignore it. We also make the step size delta input-dependent."},
+      {"heading": "3 Architecture", "content": "The Mamba block consists of a selective SSM layer surrounded by linear projections and convolution. The input is first projected to a higher dimension, then a 1D convolution is applied, followed by the selective SSM. The selective SSM is implemented using a hardware-aware algorithm that takes advantage of GPU memory hierarchy to achieve efficient parallel scan."},
+      {"heading": "4 Experiments", "content": "On the Pile dataset, Mamba-1.4B achieves a perplexity of 7.18, comparable to Transformer-1.4B at 7.21. On long sequence modeling tasks, Mamba significantly outperforms Transformers, achieving 1.8x faster inference speed on sequences of length 128K. On DNA modeling, Mamba achieves state-of-the-art results on the Human Genome dataset."},
+      {"heading": "5 Conclusion", "content": "Mamba combines the efficiency of structured state space models with the content-based reasoning ability of attention. Mamba achieves linear-time complexity and competitive performance on language modeling tasks. We expect Mamba to be particularly useful for tasks that require processing very long sequences."}
+    ]
+  }
+]

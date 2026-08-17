@@ -1,0 +1,159 @@
+spring:
+  application:
+    name: ry-ai-agent
+  profiles:
+    active: local
+  ai:
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY:}
+      chat:
+        options:
+          model: qwen-plus
+    mcp:
+      client:
+        stdio:
+          servers-configuration: classpath:mcp-servers.json
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/vector_rag}
+    username: ${DB_USERNAME:academic_user}
+    password: ${DB_PASSWORD:}
+    hikari:
+      connection-timeout: 30000
+      maximum-pool-size: 10
+      minimum-idle: 2
+      idle-timeout: 600000
+      max-lifetime: 1800000
+      connection-test-query: SELECT 1
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    baseline-version: "0"
+server:
+  port: 8123
+  servlet:
+    context-path: /api
+
+# SpringDoc / Knife4j
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: alpha
+  api-docs:
+    path: /v3/api-docs
+  group-configs:
+    - group: 'default'
+      paths-to-match: '/**'
+      packages-to-scan: com.ry.ryaiagent.controller
+
+# Knife4j
+knife4j:
+  enable: true
+  setting:
+    language: zh_cn
+
+# ==================== 应用自定义配置 ====================
+app:
+  # 通用 Agent 配置
+  agent:
+    default-max-steps: 10
+    sse-timeout: 300000
+
+  # 代码工匠 Agent
+  code-craftsman:
+    workspace-dir: ${user.dir}/workspace/code-craftsman
+    model: qwen-plus
+    temperature: 0.3
+    max-steps: 10
+    system-prompt-path: prompts/code-craftsman.txt
+    tools:
+      file-read-enabled: true
+      file-write-enabled: true
+      code-execution-enabled: true
+      web-search-enabled: true
+    docker:
+      enabled: false
+      image: code-craftsman-sandbox:latest
+      timeout: 30
+      memory: 256m
+    sandbox:
+      max-output-length: 65536
+      max-code-length: 102400
+    file:
+      max-size: 1048576
+
+  # 学术研究员 Agent
+  academic-researcher:
+    workspace-dir: ${user.dir}/workspace/academic-researcher
+    model: qwen-plus
+    temperature: 0.5
+    max-steps: 15
+    system-prompt-path: prompts/academic-researcher.txt
+    tools:
+      paper-search-enabled: true
+      pdf-parse-enabled: true
+      report-generator-enabled: true
+      knowledge-base-search-enabled: true
+    arxiv:
+      enabled: true
+      base-url: http://export.arxiv.org/api/query
+      timeout: 30
+    pubmed:
+      enabled: true
+      base-url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils
+      api-key: ${PUBMED_API_KEY:}
+      timeout: 30
+    semantic-scholar:
+      enabled: true
+      base-url: https://api.semanticscholar.org/graph/v1
+      api-key: ${SEMANTIC_SCHOLAR_API_KEY:}
+      timeout: 30
+    vector-store:
+      table-name: academic_vectors
+      dimensions: 1536
+      distance-type: COSINE_DISTANCE
+      index-type: HNSW
+      similarity-threshold: 0.7
+      top-k: 5
+      initialize-schema: true
+      schema-name: public
+      max-document-batch-size: 10000
+
+  # 恋爱大师
+  love-app:
+    system-prompt: "你是一个恋爱大师，擅长解答恋爱问题..."
+    chat-memory:
+      max-messages: 20
+    vector-store:
+      table-name: love_app_vectors
+      dimensions: 1536
+      distance-type: COSINE_DISTANCE
+      index-type: HNSW
+      initialize-schema: true
+      schema-name: public
+      max-document-batch-size: 10000
+      clean-on-start: true
+    rag:
+      similarity-threshold: 0.5
+      top-k: 3
+      chunk-size: 200
+      overlap: 100
+      keyword-count: 5
+      allow-empty-context: false
+
+  # YuManus 超级智能体（通用兜底）
+  yu-manus:
+    max-steps: 5
+
+  # 路由 Agent 配置
+  router:
+    enabled: true
+    model: qwen-plus
+    temperature: 0.0
+
+  # 搜索工具
+  search:
+    api-key: ${SEARCH_API_KEY:}
+    http-timeout: 10000
+    default-limit: 5

@@ -1,0 +1,368 @@
+// ============================================================
+// theme.scss — 星云AI Notion/LifeOS 风格主题
+// 主色 #6366F1 · Inter 字体 · 圆角 12px · 亮/暗双主题
+// ============================================================
+
+/* ── 1. 主题变量 ────────────────────────────────────────────── */
+:root {
+  /* ── 主色 Indigo ── */
+  --color-primary:          #6366F1;
+  --color-primary-light:    #818CF8;
+  --color-primary-lighter:  #A5B4FC;
+  --color-primary-dark:     #4F46E5;
+  --color-primary-darker:   #4338CA;
+  --color-primary-bg:       #EEF2FF;
+  --color-primary-bg-hover: #E0E7FF;
+
+  /* ── 语义色 ── */
+  --color-success:          #10B981;
+  --color-success-light:    #34D399;
+  --color-success-bg:       #ECFDF5;
+  --color-warning:          #F59E0B;
+  --color-warning-light:    #FBBF24;
+  --color-warning-bg:       #FFFBEB;
+  --color-danger:           #EF4444;
+  --color-danger-light:     #F87171;
+  --color-danger-bg:        #FEF2F2;
+  --color-info:             #3B82F6;
+  --color-info-light:       #60A5FA;
+  --color-info-bg:          #EFF6FF;
+
+  /* ── 中性色 / 文字 ── */
+  --color-text-primary:     #1F2937;
+  --color-text-secondary:   #4B5563;
+  --color-text-tertiary:    #9CA3AF;
+  --color-text-disabled:    #D1D5DB;
+  --color-text-inverse:     #FFFFFF;
+
+  /* ── 背景 ── */
+  --color-bg-page:          #F9FAFB;
+  --color-bg-surface:       #FFFFFF;
+  --color-bg-elevated:      #FFFFFF;
+  --color-bg-hover:         #F3F4F6;
+  --color-bg-active:        #E5E7EB;
+  --color-bg-selected:      #EEF2FF;
+  --color-bg-sidebar:       #F9FAFB;
+  --color-bg-input:         #FFFFFF;
+  --color-bg-code:          #F3F4F6;
+
+  /* ── 边框 ── */
+  --color-border:           #E5E7EB;
+  --color-border-light:     #F3F4F6;
+  --color-border-hover:     #D1D5DB;
+  --color-border-focus:     #6366F1;
+
+  /* ── Agent 专属色 ── */
+  --agent-love:             #EC4899;
+  --agent-love-bg:          #FDF2F8;
+  --agent-code:             #6366F1;
+  --agent-code-bg:          #EEF2FF;
+  --agent-scholar:          #8B5CF6;
+  --agent-scholar-bg:       #F5F3FF;
+  --agent-super:            #10B981;
+  --agent-super-bg:         #ECFDF5;
+
+  /* ── 字体 ── */
+  --font-sans:  'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI',
+  'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono:  'JetBrains Mono', 'Fira Code', 'Cascadia Code',
+  'Consolas', 'Microsoft YaHei', '微软雅黑', 'PingFang SC',
+  'Hiragino Sans GB', 'Source Han Sans CN', 'Noto Sans CJK SC',
+  monospace;
+  --font-serif: 'Noto Serif SC', 'Georgia', serif;
+
+  /* ── 字号 ── */
+  --text-xs:    12px;
+  --text-sm:    13px;
+  --text-base:  14px;
+  --text-md:    15px;
+  --text-lg:    17px;
+  --text-xl:    20px;
+  --text-2xl:   24px;
+  --text-3xl:   28px;
+
+  /* ── 行高 ── */
+  --leading-tight:  1.25;
+  --leading-normal: 1.5;
+  --leading-relaxed: 1.625;
+
+  /* ── 字重 ── */
+  --font-normal:  400;
+  --font-medium:  500;
+  --font-semibold: 600;
+
+  /* ── 圆角 ── */
+  --radius-sm:    6px;
+  --radius-md:    8px;
+  --radius-lg:    12px;
+  --radius-xl:    16px;
+  --radius-full:  9999px;
+
+  /* ── 间距 ── */
+  --space-0:     0;
+  --space-half:  2px;
+  --space-1:     4px;
+  --space-1h:    6px;
+  --space-2:   8px;
+  --space-3:   12px;
+  --space-4:   16px;
+  --space-5:   20px;
+  --space-6:   24px;
+  --space-8:   32px;
+  --space-10:  40px;
+  --space-12:  48px;
+  --space-16:  64px;
+
+  /* ── 阴影 ── */
+  --shadow-xs:  0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm:  0 1px 3px rgba(0, 0, 0, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --shadow-md:  0 4px 6px -1px rgba(0, 0, 0, 0.08), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+  --shadow-lg:  0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+  --shadow-xl:  0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+
+  /* ── 动画 ── */
+  --duration-fast:   150ms;
+  --duration-normal: 200ms;
+  --duration-slow:   300ms;
+  --ease-default:    cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-in:         cubic-bezier(0.4, 0, 1, 1);
+  --ease-out:        cubic-bezier(0, 0, 0.2, 1);
+  --ease-bounce:     cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ── 布局 ── */
+  --sidebar-width:           240px;
+  --sidebar-collapsed-width: 60px;
+  --header-height:           48px;
+  --input-area-height:       56px;
+  --right-panel-width:       320px;
+}
+
+/* ── 2. 暗色主题 ────────────────────────────────────────────── */
+[data-theme="dark"] {
+  /* ── 主色 ── */
+  --color-primary:          #818CF8;
+  --color-primary-light:    #A5B4FC;
+  --color-primary-lighter:  #C7D2FE;
+  --color-primary-dark:     #6366F1;
+  --color-primary-darker:   #4F46E5;
+  --color-primary-bg:       #1E1B4B;
+  --color-primary-bg-hover: #312E81;
+
+  /* ── 语义色 ── */
+  --color-success:          #34D399;
+  --color-success-bg:       #064E3B;
+  --color-warning:          #FBBF24;
+  --color-warning-bg:       #78350F;
+  --color-danger:           #F87171;
+  --color-danger-bg:        #7F1D1D;
+  --color-info:             #60A5FA;
+  --color-info-bg:          #1E3A5F;
+
+  /* ── 文字 ── */
+  --color-text-primary:     #F9FAFB;
+  --color-text-secondary:   #D1D5DB;
+  --color-text-tertiary:    #9CA3AF;
+  --color-text-disabled:    #6B7280;
+  --color-text-inverse:     #111827;
+
+  /* ── 背景 ── */
+  --color-bg-page:          #111827;
+  --color-bg-surface:       #1F2937;
+  --color-bg-elevated:      #374151;
+  --color-bg-hover:         #374151;
+  --color-bg-active:        #4B5563;
+  --color-bg-selected:      #1E1B4B;
+  --color-bg-sidebar:       #111827;
+  --color-bg-input:         #1F2937;
+  --color-bg-code:          #374151;
+
+  /* ── 边框 ── */
+  --color-border:           #374151;
+  --color-border-light:     #1F2937;
+  --color-border-hover:     #4B5563;
+  --color-border-focus:     #818CF8;
+
+  /* ── Agent 专属色（暗色微调） ── */
+  --agent-love:             #F472B6;
+  --agent-love-bg:          #831843;
+  --agent-code:             #818CF8;
+  --agent-code-bg:          #1E1B4B;
+  --agent-scholar:          #A78BFA;
+  --agent-scholar-bg:       #2E1065;
+  --agent-super:            #34D399;
+  --agent-super-bg:         #064E3B;
+
+  /* ── 阴影（暗色模式减弱） ── */
+  --shadow-xs:  0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-sm:  0 1px 3px rgba(0, 0, 0, 0.3), 0 1px 2px rgba(0, 0, 0, 0.2);
+  --shadow-md:  0 4px 6px -1px rgba(0, 0, 0, 0.3), 0 2px 4px -2px rgba(0, 0, 0, 0.2);
+  --shadow-lg:  0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -4px rgba(0, 0, 0, 0.2);
+  --shadow-xl:  0 20px 25px -5px rgba(0, 0, 0, 0.4), 0 8px 10px -6px rgba(0, 0, 0, 0.2);
+}
+
+/* ── 3. CSS Reset ───────────────────────────────────────────── */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html {
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  font-weight: var(--font-normal);
+  line-height: var(--leading-normal);
+  color: var(--color-text-primary);
+  background-color: var(--color-bg-page);
+  height: 100%;
+  overflow-x: hidden;
+}
+
+#app {
+  width: 100%;
+  height: 100%;
+}
+
+a {
+  color: var(--color-primary);
+  text-decoration: none;
+  transition: color var(--duration-fast) var(--ease-default);
+  &:hover {
+    color: var(--color-primary-dark);
+  }
+}
+
+button {
+  cursor: pointer;
+  font-family: inherit;
+  border: none;
+  background: none;
+  outline: none;
+}
+
+input,
+textarea,
+select {
+  font-family: inherit;
+  font-size: inherit;
+  outline: none;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+img {
+  max-width: 100%;
+  display: block;
+}
+
+/* ── 4. 滚动条 ─────────────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background-color: var(--color-border-hover);
+  border-radius: var(--radius-full);
+  &:hover {
+    background-color: var(--color-text-tertiary);
+  }
+}
+
+/* ── 5. 通用工具类 ─────────────────────────────────────────── */
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.flex-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.flex-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--duration-normal) var(--ease-default);
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+.slide-enter-active,
+.slide-leave-active {
+  transition: transform var(--duration-normal) var(--ease-default);
+}
+.slide-enter-from {
+  transform: translateX(-100%);
+}
+.slide-leave-to {
+  transform: translateX(-100%);
+}
+
+/* ── 6. Element Plus 覆盖 ───────────────────────────────────── */
+:root {
+  --el-color-primary: var(--color-primary);
+  --el-color-primary-light-3: var(--color-primary-light);
+  --el-color-primary-light-5: var(--color-primary-lighter);
+  --el-color-primary-light-7: var(--color-primary-bg);
+  --el-color-primary-light-9: var(--color-primary-bg-hover);
+  --el-color-primary-dark-2: var(--color-primary-dark);
+
+  --el-border-radius-base: var(--radius-sm);
+  --el-border-radius-small: var(--radius-sm);
+  --el-border-radius-round: var(--radius-full);
+
+  --el-font-family: var(--font-sans);
+  --el-font-size-base: var(--text-base);
+
+  --el-bg-color: var(--color-bg-surface);
+  --el-bg-color-page: var(--color-bg-page);
+  --el-bg-color-overlay: var(--color-bg-elevated);
+
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-tertiary);
+  --el-text-color-placeholder: var(--color-text-disabled);
+
+  --el-border-color: var(--color-border);
+  --el-border-color-light: var(--color-border-light);
+  --el-border-color-hover: var(--color-border-hover);
+
+  --el-fill-color-blank: var(--color-bg-input);
+  --el-fill-color-light: var(--color-bg-hover);
+
+  --el-transition-duration: var(--duration-normal);
+}
+
+[data-theme="dark"] {
+  --el-bg-color: var(--color-bg-surface);
+  --el-bg-color-page: var(--color-bg-page);
+  --el-bg-color-overlay: var(--color-bg-elevated);
+
+  --el-text-color-primary: var(--color-text-primary);
+  --el-text-color-regular: var(--color-text-secondary);
+  --el-text-color-secondary: var(--color-text-tertiary);
+
+  --el-border-color: var(--color-border);
+  --el-fill-color-blank: var(--color-bg-input);
+}
