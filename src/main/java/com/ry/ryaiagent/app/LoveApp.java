@@ -4,6 +4,7 @@ package com.ry.ryaiagent.app;
 import com.ry.ryaiagent.advisor.AuthCheckAdvisor;
 import com.ry.ryaiagent.advisor.MyLoggerAdvisor;
 import com.ry.ryaiagent.advisor.SensitiveWordAdvisor;
+import com.ry.ryaiagent.chatmemory.PostgresChatMemoryRepository;
 import com.ry.ryaiagent.rag.QueryRewriter;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -12,7 +13,6 @@ import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 //import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.chat.client.advisor.api.Advisor;
 import org.springframework.ai.chat.memory.ChatMemory;
-import org.springframework.ai.chat.memory.InMemoryChatMemoryRepository;
 import org.springframework.ai.chat.memory.MessageWindowChatMemory;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -39,10 +39,10 @@ public class LoveApp {
             "恋爱状态询问沟通、习惯差异引发的矛盾" + "已婚状态询问家庭责任与亲属关系处理的问题\"" +
             "引导用户详述事情经过、对方反应及自身想法，以便给出专属解决方案";
 
-    public LoveApp(ChatModel dashscopeChatModel) {
-        // 初始化基于内存的对话记忆
+    public LoveApp(ChatModel dashscopeChatModel, PostgresChatMemoryRepository postgresChatMemoryRepository) {
+        // 初始化基于 PostgreSQL 持久化的对话记忆（重启后记忆不丢失）
         MessageWindowChatMemory chatMemory = MessageWindowChatMemory.builder()
-                .chatMemoryRepository(new InMemoryChatMemoryRepository())
+                .chatMemoryRepository(postgresChatMemoryRepository)
                 .maxMessages(20)
                 .build();
         chatClient = ChatClient.builder(dashscopeChatModel)

@@ -44,6 +44,11 @@
 - 中间过程（thinking/tool_call/tool_result）只前端展示，不写入 session_message 表
 - 只把 answer 类型最终回答落库（后端 AgentController.doOnComplete + 前端只把 answer 写入 msg.content）
 
+## 版本基线
+- **第一版 (v1)**：git tag `v1`，commit `19473f9`，会话持久化修复完成后的稳定基线
+  - 回退命令：`git checkout v1 -- .`（恢复所有文件到 v1 状态）
+  - 核心状态：ChatView.vue 已移除 autoUpdateTitle、handleNewChat 立即创建 DB session；Sidebar.vue 删除后导航离开；后端 SessionController/SessionService 无需改动
+
 ## Planned Changes (TODO)
 - **CodeExecutionTool Docker 沙箱 → 云服务器 Docker**：当前 `docker.enabled=false`，本地降级模式只支持 Python/JS/Java/SQL。计划迁移到云服务器 Docker，支持全语言（C++/Go/Rust/TS 等）
   - 方案 A（首选）：DOCKER_HOST 远程直连，代码零修改，`set DOCKER_HOST=tcp://云服务器IP:2375`

@@ -1,13 +1,41 @@
 def quicksort(arr):
+    """
+    快速排序实现
+    
+    Args:
+        arr: 待排序的列表
+        
+    Returns:
+        排序后的新列表
+    """
+    # 基本情况：空列表或单个元素
     if len(arr) <= 1:
         return arr
+    
+    # 选择基准元素（这里选择中间元素）
     pivot = arr[len(arr) // 2]
-    left = [x for x in arr if x < pivot]
-    middle = [x for x in arr if x == pivot]
-    right = [x for x in arr if x > pivot]
+    
+    # 分割数组
+    left = [x for x in arr if x < pivot]      # 小于基准的元素
+    middle = [x for x in arr if x == pivot]   # 等于基准的元素
+    right = [x for x in arr if x > pivot]     # 大于基准的元素
+    
+    # 递归排序并合并
     return quicksort(left) + middle + quicksort(right)
 
+
+# 测试代码
 if __name__ == "__main__":
-    test_arr = [3, 6, 8, 10, 1, 2, 1]
-    print("Original:", test_arr)
-    print("Sorted:", quicksort(test_arr))
+    # 测试用例
+    test_arrays = [
+        [],
+        [1],
+        [3, 6, 8, 10, 1, 2, 1],
+        [5, 2, 8, 1, 9],
+        [9, 8, 7, 6, 5, 4, 3, 2, 1]
+    ]
+    
+    print("快速排序测试结果：")
+    for i, arr in enumerate(test_arrays):
+        sorted_arr = quicksort(arr)
+        print(f"测试 {i+1}: {arr} -> {sorted_arr}")

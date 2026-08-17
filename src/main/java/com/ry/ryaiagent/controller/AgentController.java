@@ -12,6 +12,9 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -29,6 +32,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -162,6 +166,9 @@ public class AgentController {
                 codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
+        // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+        loadHistoryMessages(agent, sessionId);
+
         // 累积完整 AI 回复，流结束后一次性落库
         StringBuilder fullResponse = new StringBuilder();
         AtomicReference<Integer> lastStep = new AtomicReference<>(0);
@@ -237,6 +244,9 @@ public class AgentController {
         CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
                 codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
+
+        // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+        loadHistoryMessages(agent, sessionId);
 
         // 累积完整 AI 回复
         StringBuilder fullResponse = new StringBuilder();
@@ -360,6 +370,9 @@ public class AgentController {
                     academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
             );
 
+            // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+            loadHistoryMessages(agent, sessionId);
+
             // 累积完整 AI 回复
             StringBuilder fullResponse = new StringBuilder();
             AtomicReference<Integer> lastStep = new AtomicReference<>(0);
@@ -429,6 +442,9 @@ public class AgentController {
             AcademicResearcherAgent agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
                     academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
             );
+
+            // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+            loadHistoryMessages(agent, sessionId);
 
             // 累积完整 AI 回复
             StringBuilder fullResponse = new StringBuilder();
@@ -594,6 +610,44 @@ public class AgentController {
             Map<String, Object> result = new HashMap<>();
             result.put("error", "Database connection failed: " + e.getMessage());
             return result;
+        }
+    }
+
+    // ────────────────────── 历史消息加载辅助方法 ──────────────────────
+
+    /**
+     * 从数据库加载历史消息，转换为 Spring AI Message 列表，注入 Agent 的 messageList
+     * <p>
+     * 只加载 user/assistant 角色的消息（用于对话上下文记忆），
+     * 排除 tool/tool_result 等中间过程消息。
+     */
+    private void loadHistoryMessages(com.ry.ryaiagent.agent.BaseAgent agent, String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) return;
+        try {
+            List<Map<String, Object>> historyRows = sessionService.getSessionMessages(sessionId);
+            if (historyRows == null || historyRows.isEmpty()) return;
+
+            int loaded = 0;
+            for (Map<String, Object> row : historyRows) {
+                String role = (String) row.get("role");
+                String content = (String) row.get("content");
+                String eventType = (String) row.get("event_type");
+
+                // 只加载 user/assistant 的 answer/user_message 类型，跳过中间过程
+                if (!"user".equals(role) && !"assistant".equals(role)) continue;
+                if ("assistant".equals(role) && !"answer".equals(eventType)) continue;
+
+                if (content == null || content.isBlank()) continue;
+
+                Message msg = "user".equals(role)
+                        ? new UserMessage(content)
+                        : new AssistantMessage(content);
+                agent.getMessageList().add(msg);
+                loaded++;
+            }
+            log.info("Loaded {} history messages for session: {}", loaded, sessionId);
+        } catch (Exception e) {
+            log.warn("Failed to load history messages for session {}: {}", sessionId, e.getMessage());
         }
     }
 }

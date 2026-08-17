@@ -10,6 +10,9 @@ import com.ry.ryaiagent.app.LoveApp;
 import com.ry.ryaiagent.service.SessionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.ObjectProvider;
@@ -23,6 +26,8 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -177,6 +182,9 @@ public class RouterAgentController {
                 codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
+        // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+        loadHistoryMessages(agent, sessionId);
+
         StringBuilder fullResponse = new StringBuilder();
         AtomicReference<Integer> lastStep = new AtomicReference<>(0);
 
@@ -231,6 +239,9 @@ public class RouterAgentController {
             AcademicResearcherAgent agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
                     academicResearcherToolsProvider.getObject(), dashscopeChatModel, academicResearcherSystemPromptProvider.getObject()
             );
+
+            // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
+            loadHistoryMessages(agent, sessionId);
 
             StringBuilder fullResponse = new StringBuilder();
             AtomicReference<Integer> lastStep = new AtomicReference<>(0);
@@ -329,6 +340,9 @@ public class RouterAgentController {
         StringBuilder fullResponse = new StringBuilder();
         AtomicReference<Integer> lastStep = new AtomicReference<>(0);
 
+        // 加载数据库历史消息，注入 YuManus 上下文（跨轮对话记忆）
+        loadHistoryMessages(yuManus, sessionId);
+
         return yuManus.runFlux(message)
                 .doOnNext(data -> {
                     try {
@@ -374,5 +388,43 @@ public class RouterAgentController {
                 .replace("\r", "\\r")
                 .replace("\t", "\\t")
                 + "\"";
+    }
+
+    // ────────────────────── 历史消息加载辅助方法 ──────────────────────
+
+    /**
+     * 从数据库加载历史消息，转换为 Spring AI Message 列表，注入 Agent 的 messageList
+     * <p>
+     * 只加载 user/assistant 角色的消息（用于对话上下文记忆），
+     * 排除 tool/tool_result 等中间过程消息。
+     */
+    private void loadHistoryMessages(com.ry.ryaiagent.agent.BaseAgent agent, String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) return;
+        try {
+            List<Map<String, Object>> historyRows = sessionService.getSessionMessages(sessionId);
+            if (historyRows == null || historyRows.isEmpty()) return;
+
+            int loaded = 0;
+            for (Map<String, Object> row : historyRows) {
+                String role = (String) row.get("role");
+                String content = (String) row.get("content");
+                String eventType = (String) row.get("event_type");
+
+                // 只加载 user/assistant 的 answer/user_message 类型，跳过中间过程
+                if (!"user".equals(role) && !"assistant".equals(role)) continue;
+                if ("assistant".equals(role) && !"answer".equals(eventType)) continue;
+
+                if (content == null || content.isBlank()) continue;
+
+                Message msg = "user".equals(role)
+                        ? new UserMessage(content)
+                        : new AssistantMessage(content);
+                agent.getMessageList().add(msg);
+                loaded++;
+            }
+            log.info("Router: Loaded {} history messages for session: {}", loaded, sessionId);
+        } catch (Exception e) {
+            log.warn("Router: Failed to load history messages for session {}: {}", sessionId, e.getMessage());
+        }
     }
 }
