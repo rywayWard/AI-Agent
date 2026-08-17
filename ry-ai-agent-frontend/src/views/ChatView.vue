@@ -314,11 +314,23 @@ const handleAgentEvent = (event, aiMsg) => {
   const now = Date.now()
   const elapsed = aiMsg.stepStartTime ? ((now - aiMsg.stepStartTime) / 1000).toFixed(1) : '0.0'
 
+  // 如果事件携带 agent_source，更新到消息对象（用于前端渲染不同 Agent 图标）
+  if (event.agent_source) {
+    aiMsg.agentSource = event.agent_source
+  }
+
   switch (event.type) {
     case 'meta':
       // 路由来源标记（智能助手路由时推送）
       aiMsg.routeSource = event.source || ''
       aiMsg.routeLabel = event.label || ''
+      break
+
+    case 'handoff':
+      // 多 Agent 协作切换标记
+      if (event.agent_source) {
+        aiMsg.agentSource = event.agent_source
+      }
       break
 
     case 'step':

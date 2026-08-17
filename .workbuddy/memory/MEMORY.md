@@ -46,8 +46,16 @@
 
 ## 版本基线
 - **第一版 (v1)**：git tag `v1`，commit `19473f9`，会话持久化修复完成后的稳定基线
-  - 回退命令：`git checkout v1 -- .`（恢复所有文件到 v1 状态）
-  - 核心状态：ChatView.vue 已移除 autoUpdateTitle、handleNewChat 立即创建 DB session；Sidebar.vue 删除后导航离开；后端 SessionController/SessionService 无需改动
+  - 回退命令：`git checkout v1 -- .`
+  - 核心状态：ChatView.vue 已移除 autoUpdateTitle、handleNewChat 立即创建 DB session；Sidebar.vue 删除后导航离开
+- **第二版 (v2)**：git tag `v2`，commit `5e9df4a`，对话记忆持久化完成
+  - 回退命令：`git checkout v2 -- .`
+  - 核心改动：PostgresChatMemoryRepository 新增（基于 session_message 表 + JdbcTemplate）；LoveApp 接入替换 InMemory；AgentController/RouterAgentController 创建 Agent 后加载历史消息注入 messageList
+
+## 部署上线注意事项（老板要求：每次部署前必须提醒）
+1. **RDS 隔离**：本地和云服务器共用同一 RDS → 无用户隔离，别人能看到你的会话。部署线上必须换全新 RDS 实例，隔离本机测试数据。后续需加 user_id 做多用户隔离。
+2. **文件路径硬编码**：严禁写死 Windows `D:\` 路径，工作目录必须通过 yml 配置。PDF 导出文件存云服务器磁盘目录，不存数据库；网页下载是后端读取磁盘文件流式下发给浏览器。
+3. **用户数据隔离**：当前 agent_session 表无 user_id 字段，无用户隔离。上线前必须解决。
 
 ## Planned Changes (TODO)
 - **CodeExecutionTool Docker 沙箱 → 云服务器 Docker**：当前 `docker.enabled=false`，本地降级模式只支持 Python/JS/Java/SQL。计划迁移到云服务器 Docker，支持全语言（C++/Go/Rust/TS 等）

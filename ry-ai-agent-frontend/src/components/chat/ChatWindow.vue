@@ -79,6 +79,20 @@ const getToolStepInfo = (toolName) => {
   return toolStepMap[toolName] || { label: toolName, icon: '🔧', color: '#6b7280' }
 }
 
+// Agent 来源图标映射
+const agentSourceMap = {
+  academic_researcher: { icon: '◈', color: 'var(--agent-scholar)', bgColor: 'var(--agent-scholar-bg)' },
+  code_craftsman: { icon: '⚙', color: 'var(--agent-code)', bgColor: 'var(--agent-code-bg)' },
+  love_app: { icon: '♡', color: 'var(--agent-love)', bgColor: 'var(--agent-love-bg)' },
+  yu_manus: { icon: '✦', color: 'var(--agent-super)', bgColor: 'var(--agent-super-bg)' },
+}
+
+// 获取 Agent 来源的图标配置
+const getAgentSourceConfig = (agentSource) => {
+  if (!agentSource) return null
+  return agentSourceMap[agentSource] || null
+}
+
 // 安全解析 JSON（容错：解析失败返回 null）
 const safeJsonParse = (str) => {
   if (!str || typeof str !== 'string') return null
@@ -444,6 +458,14 @@ onMounted(() => scrollToBottom())
         <template v-if="msg.role === 'assistant'">
           <div class="message__avatar">
             <span
+              v-if="getAgentSourceConfig(msg.agentSource)"
+              class="avatar-icon"
+              :style="{ color: getAgentSourceConfig(msg.agentSource).color, backgroundColor: getAgentSourceConfig(msg.agentSource).bgColor }"
+            >
+              {{ getAgentSourceConfig(msg.agentSource).icon }}
+            </span>
+            <span
+              v-else
               class="avatar-icon"
               :style="{ color: agentConfig.color, backgroundColor: agentConfig.bgColor }"
             >

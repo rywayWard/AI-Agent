@@ -35,10 +35,11 @@ public class AgentRouter {
             - code：用户问题涉及编程、代码编写、调试、算法、软件开发、文件操作、代码执行等
             - academic：用户问题涉及学术论文检索、论文阅读、文献综述、知识库查询、研究报告生成等
             - love：用户问题涉及恋爱、情感、人际关系、约会、表白、分手、婚姻等情感问题
+            - code+academic：用户问题同时涉及学术研究和代码编写，例如"帮我写一个arXiv论文检索的python脚本"、"搜索论文并实现算法代码"等需要先研究后编码的复合需求
             - general：不属于以上任何分类的普通通用问题
             
             只输出一个标签，不要输出任何其他内容。
-            可选标签：code、academic、love、general
+            可选标签：code、academic、love、code+academic、general
             """;
 
     public AgentRouter(ChatModel dashscopeChatModel) {
@@ -83,6 +84,9 @@ public class AgentRouter {
             String tag = result.trim().toLowerCase();
 
             // 兜底：如果输出包含多个词，尝试提取有效标签
+            // 优先匹配组合标签
+            if (tag.contains("code+academic") || tag.contains("academic+code")
+                    || (tag.contains("code") && tag.contains("academic"))) return "code+academic";
             if (tag.contains("code")) return "code";
             if (tag.contains("academic")) return "academic";
             if (tag.contains("love")) return "love";

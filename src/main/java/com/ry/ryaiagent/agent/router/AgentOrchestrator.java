@@ -1,0 +1,336 @@
+package com.ry.ryaiagent.agent.router;
+
+import com.ry.ryaiagent.agent.BaseAgent;
+import com.ry.ryaiagent.agent.academic.AcademicConfig;
+import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
+import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
+import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
+import com.ry.ryaiagent.service.SessionService;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.stereotype.Component;
+import reactor.core.publisher.Flux;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * 多 Agent 协作编排器
+ * 串行执行：学术研究员 → 代码工匠
+ * 收集上游完整输出后，再传给下游 Agent
+ */
+@Component
+@Slf4j
+public class AgentOrchestrator {
+
+    @Resource
+    private ChatModel dashscopeChatModel;
+
+    @Resource
+    private CodeCraftsmanConfig codeCraftsmanConfig;
+
+    @Qualifier("codeCraftsmanTools")
+    @Resource
+    private ToolCallback[] codeCraftsmanTools;
+
+    @Qualifier("codeCraftsmanSystemPrompt")
+    @Resource
+    private String codeCraftsmanSystemPrompt;
+
+    private final ObjectProvider<AcademicConfig> academicConfigProvider;
+    private final ObjectProvider<ToolCallback[]> academicResearcherToolsProvider;
+    private final ObjectProvider<String> academicResearcherSystemPromptProvider;
+
+    private final SessionService sessionService;
+
+    public AgentOrchestrator(
+            SessionService sessionService,
+            @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
+            @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
+            ObjectProvider<AcademicConfig> academicConfigProvider) {
+        this.sessionService = sessionService;
+        this.academicResearcherToolsProvider = academicResearcherToolsProvider;
+        this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
+        this.academicConfigProvider = academicConfigProvider;
+    }
+
+    /**
+     * 多 Agent 协作入口
+     *
+     * @param userMessage 用户原始问题
+     * @param sessionId   会话 ID
+     * @param agentTypes  Agent 类型列表，按顺序串行执行，如 ["academic", "code"]
+     * @return SSE 事件流，每条事件携带 agent_source 标识来源
+     */
+    public Flux<ServerSentEvent<String>> collaborate(String userMessage, String sessionId, List<String> agentTypes) {
+        log.info("AgentOrchestrator: collaborate started, agents={}, sessionId={}", agentTypes, sessionId);
+
+        // 目前只支持 code+academic 组合
+        if (agentTypes.size() == 2
+                && agentTypes.contains("academic")
+                && agentTypes.contains("code")) {
+            return collaborateAcademicThenCode(userMessage, sessionId);
+        }
+
+        // 不支持的组合，降级为通用
+        return Flux.just(ServerSentEvent.<String>builder()
+                .event("message")
+                .data("{\"type\":\"error\",\"content\":\"Unsupported agent combination\",\"step\":0}")
+                .build());
+    }
+
+    /**
+     * 学术研究员 → 代码工匠 串行协作
+     * ① 学术研究员完整执行，收集全部输出
+     * ② 将用户问题 + 学术输出合并，传给代码工匠
+     * ③ 对每条 SSE 事件填充 agent_source
+     */
+    private Flux<ServerSentEvent<String>> collaborateAcademicThenCode(String userMessage, String sessionId) {
+        // ─── 阶段1：学术研究员 ───
+        AcademicResearcherAgent academicAgent;
+        try {
+            academicAgent = academicConfigProvider.getObject().createAcademicResearcherAgent(
+                    academicResearcherToolsProvider.getObject(), dashscopeChatModel,
+                    academicResearcherSystemPromptProvider.getObject()
+            );
+        } catch (Exception e) {
+            log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("message")
+                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\",\"step\":0}")
+                    .build());
+        }
+
+        // 加载历史消息
+        loadHistoryMessages(academicAgent, sessionId);
+
+        // 构造强约束 prompt：要求输出 JSON 格式技术方案
+        String academicPrompt = buildAcademicPrompt(userMessage);
+
+        // 收集学术研究员完整输出
+        StringBuilder academicFullResponse = new StringBuilder();
+        AtomicReference<Integer> academicLastStep = new AtomicReference<>(0);
+
+        // 阶段1事件流：学术研究员 → 带 agent_source 标签
+        Flux<ServerSentEvent<String>> academicFlux = academicAgent.runFlux(academicPrompt)
+                .doOnNext(data -> {
+                    try {
+                        if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                            try {
+                                var node = mapper.readTree(data);
+                                if (node.has("content")) {
+                                    academicFullResponse.append(node.get("content").asText());
+                                }
+                                if (node.has("step")) {
+                                    academicLastStep.set(node.get("step").asInt());
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception ignored) {}
+                })
+                .doOnComplete(() -> {
+                    log.info("Academic phase completed, response length: {}", academicFullResponse.length());
+                    // 保存学术研究员输出到 session_message
+                    if (sessionId != null && !sessionId.isEmpty() && academicFullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "academic_researcher", "assistant",
+                                    academicFullResponse.toString(), "answer", academicLastStep.get());
+                        } catch (Exception e) {
+                            log.warn("Failed to save academic response: {}", e.getMessage());
+                        }
+                    }
+                })
+                .doOnCancel(() -> {
+                    log.info("Academic phase cancelled by client");
+                    academicAgent.setCancelled(true);
+                })
+                .map(data -> addAgentSource(data, "academic_researcher"));
+
+        // ─── 阶段2：代码工匠 ───
+        // 必须等学术研究员完整输出后，再启动代码工匠
+        Flux<ServerSentEvent<String>> codeFlux = Flux.defer(() -> {
+            // 检查学术阶段是否被取消
+            if (academicAgent.isCancelled()) {
+                return Flux.empty();
+            }
+
+            String academicOutput = academicFullResponse.toString();
+            if (academicOutput.isEmpty()) {
+                log.warn("Academic output is empty, skipping code phase");
+                return Flux.empty();
+            }
+
+            // 合并用户原始问题 + 学术输出，作为代码工匠输入
+            String codePrompt = buildCodePrompt(userMessage, academicOutput);
+            log.info("Code phase starting, prompt length: {}", codePrompt.length());
+
+            CodeCraftsmanAgent codeAgent = codeCraftsmanConfig.createCodeCraftsmanAgent(
+                    codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+            );
+
+            // 加载历史消息
+            loadHistoryMessages(codeAgent, sessionId);
+
+            StringBuilder codeFullResponse = new StringBuilder();
+            AtomicReference<Integer> codeLastStep = new AtomicReference<>(0);
+
+            // 阶段2事件流：代码工匠 → 带 agent_source 标签
+            return codeAgent.runFlux(codePrompt)
+                    .doOnNext(data -> {
+                        try {
+                            if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                                com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                                try {
+                                    var node = mapper.readTree(data);
+                                    if (node.has("content")) {
+                                        codeFullResponse.append(node.get("content").asText());
+                                    }
+                                    if (node.has("step")) {
+                                        codeLastStep.set(node.get("step").asInt());
+                                    }
+                                } catch (Exception ignored) {}
+                            }
+                        } catch (Exception ignored) {}
+                    })
+                    .doOnComplete(() -> {
+                        log.info("Code phase completed, response length: {}", codeFullResponse.length());
+                        if (sessionId != null && !sessionId.isEmpty() && codeFullResponse.length() > 0) {
+                            try {
+                                sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
+                                        codeFullResponse.toString(), "answer", codeLastStep.get());
+                            } catch (Exception e) {
+                                log.warn("Failed to save code response: {}", e.getMessage());
+                            }
+                        }
+                    })
+                    .doOnCancel(() -> {
+                        log.info("Code phase cancelled by client");
+                        codeAgent.setCancelled(true);
+                    })
+                    .map(data -> addAgentSource(data, "code_craftsman"));
+        });
+
+        // 串行拼接：学术研究员完整执行 → 代码工匠
+        // 在两个阶段之间插入一个 handoff 事件，前端可据此展示"切换到代码工匠"
+        Flux<ServerSentEvent<String>> handoffFlux = Flux.just(
+                ServerSentEvent.<String>builder()
+                        .event("message")
+                        .data("{\"type\":\"handoff\",\"agent_source\":\"code_craftsman\",\"content\":\"学术研究完成，开始编码实现\",\"step\":0}")
+                        .build()
+        );
+
+        return Flux.concat(academicFlux, handoffFlux, codeFlux);
+    }
+
+    /**
+     * 构造学术研究员强约束 Prompt：要求输出 JSON 格式技术方案
+     */
+    private String buildAcademicPrompt(String userMessage) {
+        return """
+                用户需求：%s
+                
+                请进行学术研究，输出标准 JSON 格式的技术方案，格式如下：
+                ```json
+                {
+                  "research_summary": "研究概述",
+                  "key_findings": ["发现1", "发现2"],
+                  "technical_approach": "技术方案描述",
+                  "recommended_libraries": ["库名1", "库名2"],
+                  "algorithm_design": "算法设计描述",
+                  "data_sources": ["数据源1"],
+                  "implementation_steps": ["步骤1", "步骤2", "步骤3"],
+                  "code_structure": "代码结构建议",
+                  "references": ["参考1"]
+                }
+                ```
+                
+                注意：
+                1. 必须输出上述 JSON 格式，不要输出其他闲聊文本
+                2. technical_approach 和 implementation_steps 要具体到可直接编码的程度
+                3. 如果有相关论文或API，请在 references 和 data_sources 中给出
+                """.formatted(userMessage);
+    }
+
+    /**
+     * 构造代码工匠 Prompt：用户原始问题 + 学术输出
+     */
+    private String buildCodePrompt(String userMessage, String academicOutput) {
+        return """
+                用户需求：%s
+                
+                以下是学术研究员给出的技术方案（JSON格式），请基于此方案编写代码：
+                
+                %s
+                
+                请根据以上技术方案，直接编写完整可运行的代码。如果方案中推荐了特定库，请使用这些库。
+                """.formatted(userMessage, academicOutput);
+    }
+
+    /**
+     * 给 SSE 事件 JSON 添加 agent_source 字段
+     * 如果事件已有 agent_source，则不覆盖
+     */
+    private ServerSentEvent<String> addAgentSource(String data, String agentSource) {
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+            var node = mapper.readTree(data);
+            if (!node.has("agent_source")) {
+                ((com.fasterxml.jackson.databind.node.ObjectNode) node).put("agent_source", agentSource);
+            }
+            return ServerSentEvent.<String>builder()
+                    .event("message")
+                    .data(mapper.writeValueAsString(node))
+                    .build();
+        } catch (Exception e) {
+            // JSON 解析失败，手动拼接
+            String injected = data.endsWith("}")
+                    ? data.substring(0, data.length() - 1) + ",\"agent_source\":\"" + agentSource + "\"}"
+                    : data;
+            return ServerSentEvent.<String>builder()
+                    .event("message")
+                    .data(injected)
+                    .build();
+        }
+    }
+
+    /**
+     * 从数据库加载历史消息，注入 Agent 上下文
+     */
+    private void loadHistoryMessages(BaseAgent agent, String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) return;
+        try {
+            List<Map<String, Object>> historyRows = sessionService.getSessionMessages(sessionId);
+            if (historyRows == null || historyRows.isEmpty()) return;
+
+            int loaded = 0;
+            for (Map<String, Object> row : historyRows) {
+                String role = (String) row.get("role");
+                String content = (String) row.get("content");
+                String eventType = (String) row.get("event_type");
+
+                if (!"user".equals(role) && !"assistant".equals(role)) continue;
+                if ("assistant".equals(role) && !"answer".equals(eventType)) continue;
+                if (content == null || content.isBlank()) continue;
+
+                Message msg = "user".equals(role)
+                        ? new UserMessage(content)
+                        : new AssistantMessage(content);
+                agent.getMessageList().add(msg);
+                loaded++;
+            }
+            log.info("Orchestrator: Loaded {} history messages for session: {}", loaded, sessionId);
+        } catch (Exception e) {
+            log.warn("Orchestrator: Failed to load history messages for session {}: {}", sessionId, e.getMessage());
+        }
+    }
+}

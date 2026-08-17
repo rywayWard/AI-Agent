@@ -5,6 +5,7 @@ import com.ry.ryaiagent.agent.academic.AcademicConfig;
 import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
+import com.ry.ryaiagent.agent.router.AgentOrchestrator;
 import com.ry.ryaiagent.agent.router.AgentRouter;
 import com.ry.ryaiagent.app.LoveApp;
 import com.ry.ryaiagent.service.SessionService;
@@ -42,6 +43,7 @@ public class RouterAgentController {
 
     private final AgentRouter agentRouter;
     private final SessionService sessionService;
+    private final AgentOrchestrator agentOrchestrator;
 
     @Resource
     private ChatModel dashscopeChatModel;
@@ -70,11 +72,13 @@ public class RouterAgentController {
     public RouterAgentController(
             AgentRouter agentRouter,
             SessionService sessionService,
+            AgentOrchestrator agentOrchestrator,
             @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
             @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
             ObjectProvider<AcademicConfig> academicConfigProvider) {
         this.agentRouter = agentRouter;
         this.sessionService = sessionService;
+        this.agentOrchestrator = agentOrchestrator;
         this.academicResearcherToolsProvider = academicResearcherToolsProvider;
         this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
         this.academicConfigProvider = academicConfigProvider;
@@ -128,6 +132,10 @@ public class RouterAgentController {
                 sourceLabel = LABEL_LOVE;
                 agentType = "love_app";
                 break;
+            case "code+academic":
+                sourceLabel = "学术研究员+代码工匠";
+                agentType = "collaboration";
+                break;
             default:
                 sourceLabel = LABEL_GENERAL;
                 agentType = "yu_manus";
@@ -164,6 +172,9 @@ public class RouterAgentController {
                 break;
             case "love":
                 agentFlux = routeToLoveApp(message, sessionId);
+                break;
+            case "code+academic":
+                agentFlux = routeToCollaboration(message, sessionId);
                 break;
             default:
                 agentFlux = routeToGeneral(message, sessionId);
@@ -330,6 +341,13 @@ public class RouterAgentController {
                                 .data("{\"type\":\"done\",\"content\":\"Love app completed\",\"step\":0}")
                                 .build()
                 ));
+    }
+
+    /**
+     * 路由到多 Agent 协作（学术研究员 → 代码工匠 串行）
+     */
+    private Flux<ServerSentEvent<String>> routeToCollaboration(String message, String sessionId) {
+        return agentOrchestrator.collaborate(message, sessionId, List.of("academic", "code"));
     }
 
     /**
