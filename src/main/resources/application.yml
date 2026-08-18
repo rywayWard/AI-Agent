@@ -9,6 +9,13 @@ spring:
       chat:
         options:
           model: qwen-plus
+    retry:
+      max-attempts: 2
+      exclude-on-http-codes: 400,401,403
+      backoff:
+        initial-interval: 1s
+        multiplier: 2
+        max-interval: 10s
     mcp:
       client:
         stdio:

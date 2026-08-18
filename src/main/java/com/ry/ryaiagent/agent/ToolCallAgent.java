@@ -107,7 +107,14 @@ public abstract class ToolCallAgent extends ReActAgent {
             }
         } catch (Exception e) {
             log.error("{} think error: {}", getName(), e.getMessage());
-            getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
+            // 恢复策略：从已有消息中提取有效内容，而不是只输出错误
+            String recoveryContent = extractRecoveryContent();
+            if (StrUtil.isNotBlank(recoveryContent)) {
+                log.info("{} recovered content from previous steps ({} chars)", getName(), recoveryContent.length());
+                getMessageList().add(new AssistantMessage(recoveryContent));
+            } else {
+                getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
+            }
             return false;
         }
     }
@@ -150,6 +157,25 @@ public abstract class ToolCallAgent extends ReActAgent {
                 .collect(Collectors.joining("\n"));
 
         return results;
+    }
+
+    /**
+     * 从已有消息历史中提取恢复内容
+     * 当 LLM 调用失败（如 400 错误）时，如果之前的步骤已产出有效内容，
+     * 优先输出这些内容而非只展示错误信息
+     */
+    protected String extractRecoveryContent() {
+        List<Message> messages = getMessageList();
+        StringBuilder sb = new StringBuilder();
+        for (Message msg : messages) {
+            if (msg instanceof AssistantMessage assistantMsg) {
+                String text = assistantMsg.getText();
+                if (StrUtil.isNotBlank(text) && text.length() > 20) {
+                    sb.append(text).append("\n\n");
+                }
+            }
+        }
+        return sb.toString().trim();
     }
 
     // ────────────────────── 同步版本（保留兼容） ──────────────────────
