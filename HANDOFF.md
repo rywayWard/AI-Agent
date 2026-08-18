@@ -1,323 +1,251 @@
 # HANDOFF.md — 项目交接文档
 
-> 最后更新：2026-08-16 | 写给下一个完全没有上下文的新会话
+> 最后更新：2026-08-18 | 当前版本：v3（未提交的 YuManusAgent + Brave Search 改动在 v3 之后）
 
 ---
 
-## 一、项目概览
+## 一、我们在做什么
 
-**项目名称**：ry-ai-agent  
-**项目定位**：多智能体 AI 系统，包含 4 个智能体：代码工匠、学术研究员、恋爱大师、YuManus 超级智能体  
-**项目根目录**：`D:\WorkBuddy\ry-ai-agent`
+**ry-ai-agent** 是一个多智能体 AI 系统，用户通过前端聊天界面提问，系统自动路由到不同 Agent（代码工匠、学术研究员、恋爱大师、通用助手），支持 SSE 流式输出、工具调用、RAG 知识库检索、多 Agent 串行协作。
 
-### 技术栈
-
-| 层 | 技术 | 版本 |
-|---|---|---|
-| 后端框架 | Spring Boot | 3.4.4 |
-| AI 框架 | Spring AI + Spring AI Alibaba | 1.0.0 / 1.0.0.2 |
-| LLM | DashScope qwen-plus | — |
-| Embedding | DashScope text-embedding-v2 | **1536 维** |
-| 数据库 | 阿里云 RDS PostgreSQL + pgvector | — |
-| 前端 | Vue3 + Element Plus + Vite | — |
-| Java | JDK 21 | — |
-| 构建工具 | Maven (wrapper) | 3.9.15 |
-| 数据库迁移 | Flyway | 已配置 |
-| 沙箱 | ProcessBuilder 降级模式（不依赖 Docker） | — |
-
-### 4 个智能体
-
-| 智能体 | 架构 | 后端 API 路径 | 前端路由 |
-|--------|------|---------------|---------|
-| 恋爱大师 | ChatClient + RAG + InMemory | `/ai/love_app/chat/sse` | love-app |
-| 代码工匠 | ToolCallAgent (ReAct) | `/agent/code/chat/sse` | code-craftsman |
-| 学术研究员 | ToolCallAgent (ReAct) + RAG | `/agent/academic/chat/sse` | scholar |
-| YuManus | ToolCallAgent (通用) | `/ai/manus/chat` | yu-manus |
+**核心流程**：用户提问 → AgentRouter（LLM 分类）→ 对应 Agent 执行 ReAct 循环 → SSE 事件流推送到前端 → 最终 answer 落库
 
 ---
 
-## 二、已完成的工作
+## 二、技术栈
 
-### Phase 1-2：基础架构（之前会话完成）
-- Spring Boot 项目搭建，Spring AI 集成
-- DashScope (qwen-plus) 接入
-- 恋爱大师：ChatClient + PGVector RAG + Markdown 文档入库
-- Agent 继承体系：BaseAgent → ReActAgent → ToolCallAgent
-
-### Phase 3.1-3.2：代码工匠 Agent
-- 文件读写工具（FileReadTool/FileWriteTool）
-- 代码执行沙箱（ProcessBuilder，非 Docker）
-- Web 搜索工具
-- System Prompt 配置化
-
-### Phase 3.3：学术研究员 Agent 测试优化
-- 10 篇 CS 论文测试知识库构建（59 chunks）
-- RAG 召回测试：整体 87.5%，精确匹配 100%，跨域 62.5%
-- PGVector 并发测试：HikariCP 池瓶颈（默认 5，建议 10-20）
-- 测试报告：`docs/test/academic-rag-test-report.md`
-
-### Phase 3.3 补充：Semantic Scholar + 自动缓存
-- PaperSearchTool 接入 Semantic Scholar API（获取引用数）
-- 搜索结果自动缓存到本地 PGVector（ingestAbstract）
-- arXiv/PubMed 搜索结果的 citationCount 通过 Semantic Scholar batch API 补充
-
-### Phase 4：集成、配置、前后端联调（本次会话完成）
-
-**4.1 配置外化（消除硬编码）**
-- `application.yml` 完整重写，所有 Agent 参数（model/temperature/maxSteps/tools 开关/RAG 参数）全部外化
-- `application-local.yml` 敏感信息通过环境变量占位
-- Java 代码：CodeCraftsmanConfig/AcademicConfig/AgentController/YuManus 等全部改用 @Value 注入
-
-**4.2 Flyway 版本化 SQL**
-- `V1__init_schema.sql`：agent_session + session_message 表
-- `V2__add_pgvector_extension.sql`：pgvector + pgcrypto 扩展
-- `V3__create_vector_tables.sql`：love_app_vectors + academic_vectors 表 + HNSW 索引
-- pom.xml 已添加 flyway-core + flyway-database-postgresql 依赖
-
-**4.3 PaperSearch MCP Stdio 注册**
-- `mcp-servers.json` 新增 paper-search MCP Server
-
-**4.4 前端路径修复 + PDF 上传**
-- ChatView.vue：scholar apiPath 从 `/ai/scholar/chat` 修正为 `/agent/academic/chat/sse`
-- ChatView.vue：scholar isJson 改为 true
-- ChatInput.vue：新增 acceptFiles prop，代码工匠支持代码文件，学术研究员支持 PDF
-- api/index.js：新增 chatWithScholar() 和 uploadAcademicPDF()
-
-**4.5 Bug 修复：LoveApp VectorStore Pipeline**
-- 修复 splitDocuments/enrichedDocuments 计算了但没入库的 Bug
-- 新增启动时自动清空旧数据（clean-on-start 可配置）
-
-**4.6 日志配置**
-- `logback-spring.xml`：CONSOLE + FILE + AGENT_FILE 三 appender
-
-**4.7 集成文档**
-- `docs/phase4-integration-guide.md`：联调测试用例清单 + 打包部署方案 + 日志监控说明
+| 层 | 技术 |
+|---|---|
+| **后端框架** | Spring Boot 3.4.4 + Spring AI 1.0.0 + Spring AI Alibaba (DashScope) 1.0.0.2 |
+| **LLM** | 阿里云 DashScope qwen-plus（聊天 + 路由） |
+| **Embedding** | DashScope text-embedding-v2（1536维，**不能用 v3**） |
+| **数据库** | 阿里云 RDS PostgreSQL + pgvector 扩展 |
+| **前端** | Vue 3 + Vite + EventSource（SSE） |
+| **向量存储** | Spring AI PgVectorStore（两个表：`love_app_vectors` + `academic_vectors`） |
+| **MCP** | Spring AI MCP Client Stdio 模式（本地 npx 子进程） |
+| **API 文档** | Knife4j + SpringDoc |
+| **数据库迁移** | Flyway |
+| **运行端口** | 后端 8123（context-path: /api），前端 5173 |
 
 ---
 
-## 三、当前卡在哪 / 未完成项
+## 三、已完成的功能
 
-### 🔴 必须修复才能启动
+### 3.1 四个智能体
 
-1. **Flyway 首次迁移可能冲突**：RDS 上已有 `love_app_vectors` 和 `academic_vectors` 表（手动创建的），Flyway V3 脚本会 CREATE TABLE IF NOT EXISTS，应该不会报错，但需要验证。如果报错，需要手动在 RDS 上执行 `CREATE TABLE IF NOT EXISTS flyway_schema_history` 然后 baseline。
+| Agent | 类 | 接口 | 前端入口 | 功能 |
+|---|---|---|---|---|
+| 代码工匠 | `CodeCraftsmanAgent` | `POST /api/agent/code/chat` | 侧边栏「代码工匠」 | 代码编写/执行/文件操作，工具：FileRead/Write/CodeExecution/WebSearch |
+| 学术研究员 | `AcademicResearcherAgent` | `POST /api/agent/academic/chat` | 侧边栏「学术研究员」 | 论文搜索/知识库检索/PDF解析/报告生成，工具：Arxiv/PubMed/SemanticScholar/VectorSearch |
+| 恋爱大师 | `LoveApp` | `POST /api/ai/love/chat` | 侧边栏「恋爱大师」 | RAG 增强对话，纯文本流式（非 JSON 事件），PostgresChatMemoryRepository |
+| 通用助手 | `YuManusAgent` | `POST /api/ai/manus/chat` + 路由兜底 | 侧边栏「智能问答」 | 通用问答 + Brave Search 网页搜索，per-request 创建 |
 
-2. **前端未安装依赖**：`ry-ai-agent-frontend/node_modules` 可能不存在，首次需要 `npm install`。
+### 3.2 智能路由
 
-3. **YuManus 超级智能体与恋爱大师功能重叠**：用户已识别这个问题，YuManus 目前只是一个"万能助手"（暴力给所有工具），没有专业领域知识，和恋爱大师功能重叠。讨论了改造方案：将 YuManus 重写为 **RouterAgent**（意图识别 + Agent 路由），但**尚未实现**。
+- `AgentRouter`：用 LLM 对用户问题分类，输出标签：`code` / `academic` / `love` / `code+academic` / `general`
+- `RouterAgentController`：`POST /api/agent/router/chat`，根据标签分发到对应 Agent
+- `code+academic` 组合标签 → `AgentOrchestrator.collaborate()` 串行执行（学术研究员 → 代码工匠）
 
-### 🟡 功能不完整
+### 3.3 多 Agent 协作
 
-4. **学术研究员本地知识库只有 10 篇论文**：虽然有了 Semantic Scholar + arXiv + PubMed 外部搜索，自动缓存也已实现，但本地知识库覆盖面太小（仅 10 篇测试论文）。
+- `AgentOrchestrator`：串行编排学术研究员 → 代码工匠
+- 学术研究员完整执行后，输出 JSON 技术方案，传给代码工匠
+- 阶段间插入 `handoff` 事件，前端据此展示 Agent 切换
+- 每个 SSE 事件携带 `agent_source` 字段标识来源 Agent
 
-5. **学术研究员 PDF 上传后端接口**：前端已添加 `uploadAcademicPDF()` 函数，但后端 `AgentController` 是否有对应的 PDF 上传接口需要确认。`PDFParseTool` 是 Agent 内部工具，不是 REST 接口。
+### 3.4 会话与记忆持久化
 
-6. **引用数字段 citationCount**：在 `AcademicResponse.java` 中可能没有 `citationCount` 字段，需要补充。
+- `agent_session` 表：会话元数据
+- `session_message` 表：聊天记录（仅 `answer` 类型落库，中间过程不存）
+- `PostgresChatMemoryRepository`：恋爱大师对话记忆，基于 `session_message` 表
+- `AgentController` / `RouterAgentController`：创建 Agent 后加载历史消息注入 `messageList`
 
-7. **RAG 跨域召回率低**（62.5%）：学术研究员的 similarity-threshold 当前为 0.7，测试建议降低到 0.3-0.5。
+### 3.5 Brave Search MCP 集成
 
-### 🟢 待讨论
+- `mcp-servers.json`：配置 brave-search MCP server（Stdio 模式）
+- `BraveSearchRateLimitInterceptor`：两层限流（单会话 5 次/全局 20 次每分钟）
+- **仅 YuManusAgent 加载** brave-search 工具，其他 Agent 严格隔离
+- `YuManusAgent`：在 `actForStream()` 前检查限流，超限则跳过工具调用，提示 LLM 用已有知识回答
 
-8. **YuManus 改造为 RouterAgent**：用户已同意方向，等待实现。核心改动：
-   - YuManus 重写为路由层，根据用户意图分发到 CodeCraftsman / Academic / LoveApp
-   - 保留 allTools 兜底，简单工具调用直接执行
-   - 新增 `AgentRouter` 意图识别组件
+### 3.6 SSE 事件流
 
-9. **云部署方案**：本地开发阶段暂不实施，但文档中已预留打包部署方案。
+- 事件类型：`thinking` / `tool_call` / `tool_result` / `step` / `answer` / `done` / `error` / `handoff`
+- 前端 `isJson=true` 解析 JSON 事件，`isJson=false`（恋爱大师）纯文本流式
+- 中间过程（thinking/tool_call/tool_result）只前端展示，不写入 session_message 表
+
+### 3.7 Git 版本基线
+
+| 版本 | Tag | Commit | 核心改动 |
+|---|---|---|---|
+| v1 | `v1` | `19473f9` | 会话持久化修复（autoUpdateTitle 删除、handleNewChat 创建 DB session） |
+| v2 | `v2` | `5e9df4a` | 对话记忆持久化（PostgresChatMemoryRepository + AgentController 历史加载） |
+| v3 | `v3` | `9c7ad6b` | 多 Agent 协作（AgentOrchestrator + handoff + agent_source） |
+| **v3 之后** | 未 tag | — | YuManusAgent 重构 + Brave Search MCP + BraveSearchRateLimitInterceptor |
+
+**回退命令**：`git checkout vN -- .`（N=1/2/3）
 
 ---
 
-## 四、下一步计划
+## 四、当前卡在哪 / 未完成事项
 
-### 优先级 P0（启动验证）
-1. **启动后端**：`cd D:\WorkBuddy\ry-ai-agent && set JAVA_HOME=D:\soft\Java\jdk-21 && mvnw.cmd spring-boot:run`
-2. **启动前端**：`cd ry-ai-agent-frontend && npm.cmd install && npm.cmd run dev`
-3. **浏览器访问**：`http://localhost:3000`，后端 API：`http://localhost:8123/api`
-4. **Flyway 迁移验证**：首次启动观察日志，确认迁移成功
-5. **按联调测试用例**（`docs/phase4-integration-guide.md`）逐项验证
+### 4.1 未提交的改动（v3 之后）
 
-### 优先级 P1（功能完善）
-6. **YuManus 改造为 RouterAgent**：意图识别 + Agent 路由
-7. **学术研究员 PDF 上传接口**：确认后端是否有 REST 接口，没有则补充
-8. **学术研究员 RAG 阈值调优**：similarity-threshold 从 0.7 降到 0.5
+以下文件已修改但**未提交、未打 tag**：
 
-### 优先级 P2（增强）
-9. **本地知识库扩展**：批量导入重要论文，或利用自动缓存机制逐步积累
-10. **AcademicResponse 补充 citationCount 字段**
-11. **HikariCP 连接池调优**：从默认 5 调到 10-20
+```
+M  src/main/java/.../agent/ToolCallAgent.java          (toolCallChatResponse: private → protected)
+M  src/main/java/.../agent/YuManus.java                (@Component 已移除，@Deprecated)
+M  src/main/java/.../agent/router/AgentOrchestrator.java (routeToGeneral + buildYuManusTools)
+M  src/main/java/.../controller/AiController.java      (/ai/manus/chat 使用 YuManusAgent)
+M  src/main/java/.../controller/RouterAgentController.java
+M  src/main/resources/application.yml                  (brave-search + yu-manus 配置)
+M  src/main/resources/mcp-servers.json                 (brave-search MCP server)
+M  ry-ai-agent-frontend/src/components/Sidebar.vue     (移除超级智能体)
+
+A  src/main/java/.../agent/YuManusAgent.java           (NEW: per-request 通用 Agent)
+A  src/main/java/.../agent/router/BraveSearchRateLimitInterceptor.java (NEW: 限流拦截器)
+```
+
+**下一步**：这些改动需要测试验证后提交，建议打 tag `v4`。
+
+### 4.2 已知未解决 Bug
+
+- **Spring AI 1.0.0 + DashScope `responseData()` 双重转义问题**：SSE 事件中 JSON 内容可能被二次转义，导致前端解析异常。这是一个 Spring AI 框架层的问题，暂未修复。
+
+### 4.3 部署阻塞项
+
+- **RDS 隔离**：本地和云服务器共用同一 RDS，无用户隔离。部署线上必须换全新 RDS 实例。
+- **用户数据隔离**：`agent_session` 表无 `user_id` 字段，上线前必须解决。
+- **文件路径硬编码**：严禁写死 Windows `D:\` 路径，工作目录必须通过 yml 配置。
+
+### 4.4 TODO 功能
+
+- **CodeExecutionTool Docker 沙箱 → 云服务器 Docker**：当前 `docker.enabled=false`，本地降级模式只支持 Python/JS/Java/SQL。计划迁移到云服务器 Docker。
+  - 方案 A（首选）：`DOCKER_HOST=tcp://云服务器IP:2375` 远程直连，代码零修改
+  - 方案 B（备选）：改代码用 Docker REST API，更安全
+  - 云服务器需构建 `code-craftsman-sandbox:latest` 镜像
+- **Brave Search 生产部署**：当前 Stdio 模式（npx 子进程），生产环境建议切换 SSE/Streamable-HTTP 模式，规避 Linux 僵尸进程问题
+- **Brave Search 免费额度**：2000次/月，必须依靠限流组件保护，避免超额产生账单
 
 ---
 
 ## 五、踩过的坑（绝对不要再踩）
 
-### 🔴 坑 1：DashScope Embedding 维度不匹配
-- **问题**：`text-embedding-v3` 最多 1024 维，PGVector 表是 1536 维，API 返回 400 错误
-- **正确做法**：**必须用 `text-embedding-v2`**，输出 1536 维，与现有表兼容
-- **位置**：`AcademicVectorStoreConfig.java`、`LoveAppVectorStoreConfig.java`、测试脚本
+### 5.1 数据库相关
 
-### 🔴 坑 2：PGVector 表 id 类型必须为 UUID
-- **问题**：Spring AI PgVectorStore 生成 UUID 类型的 id，如果表用 BIGSERIAL 会报类型不匹配
-- **正确做法**：`id UUID DEFAULT gen_random_uuid() PRIMARY KEY`
-- **位置**：所有 Flyway SQL 脚本、手动建表 SQL
+| 坑 | 说明 |
+|---|---|
+| **PgVectorStore id 类型必须用 UUID** | Spring AI 生成 UUID id，如果用 BIGSERIAL 会导致类型不匹配报错。建表时 id 列必须用 `UUID DEFAULT gen_random_uuid()` |
+| **Embedding 维度必须用 text-embedding-v2** | `text-embedding-v2` = 1536 维，`text-embedding-v3` = 最高 1024 维。当前所有表都是 1536 维，换 v3 会维度不匹配 |
+| **`@Primary` vs `@Qualifier`** | `loveAppVectorStore` 标 `@Primary`，`academicVectorStore` 用 `@Qualifier("academicVectorStore")`。注入时必须用 `@Qualifier`，否则会注入错误的 VectorStore |
+| **`@Lazy` 不能省** | 所有 DB 依赖的 Bean 必须 `@Lazy`，否则 RDS 连不上时整个应用启动失败 |
+| **`ObjectProvider<ToolCallback[]>`** | 不能用 `@Resource`/`@Autowired` 直接注入数组（CGLIB 无法代理数组），必须用 `ObjectProvider` |
+| **YAML 密码中的 `+` 号** | `Ry123+++` 中的 `+` 在 YAML 中必须用双引号包裹，否则解析出错 |
 
-### 🔴 坑 3：Python 内嵌数据中的特殊字符
-- **问题**：Python 字符串中包含 em dash `—`、数学符号 `·` 等特殊字符导致 SyntaxError
-- **正确做法**：将数据分离到 JSON 文件，用 `json.load()` 读取
-- **位置**：`scripts/test/academic_rag_test.py` → `scripts/test/test_papers.json`
+### 5.2 Spring AI 相关
 
-### 🔴 坑 4：Hutool JSONArray.toList() 需要传参数
-- **问题**：`fieldsOfStudy.toList()` 无参调用编译报错
-- **正确做法**：`fieldsOfStudy.toList(String.class)` 或手动遍历
-- **位置**：`PaperSearchTool.java`
+| 坑 | 说明 |
+|---|---|
+| **`toolCallChatResponse` 访问权限** | 原来是 `private`，子类 `YuManusAgent` 需要访问判断是否为 Brave Search 工具调用，必须改为 `protected`。改回 `private` 会编译报错 |
+| **`responseData()` 双重转义** | Spring AI 1.0.0 + DashScope 的已知问题，SSE 事件中 JSON 可能被二次转义。暂无修复，前端需做容错处理 |
+| **MCP Stdio 模式** | 本地开发用 `npx.cmd`（Windows），Linux 服务器用 `npx`。生产环境建议切换 SSE 模式，避免僵尸进程 |
 
-### 🟡 坑 5：YAML 中的密码特殊字符
-- **问题**：RDS 密码 `Ry123+++` 中的 `+` 在 YAML 中需要双引号包裹
-- **正确做法**：`password: "${DB_PASSWORD:Ry123+++}"` 用双引号
+### 5.3 前端相关
 
-### 🟡 坑 6：Maven Wrapper 在 Git Bash 下 classpath 问题
-- **问题**：`./mvnw` 在 Git Bash 下运行报 classpath 错误
-- **正确做法**：**用 PowerShell** 运行 `.\mvnw.cmd compile`，或设置 `JAVA_HOME=D:\soft\Java\jdk-21`
+| 坑 | 说明 |
+|---|---|
+| **`autoUpdateTitle()` 必须删除** | 这个方法会抢先给会话设标题"新对话"，导致 LLM 生成的标题无法覆盖。v1 已删除，不能再加回来 |
+| **`handleNewChat()` 必须创建 DB session** | 否则历史消息加载时找不到 session，聊天窗口空白。v1 已修复 |
+| **Sidebar 删除后必须导航离开** | `router.replace()` 跳转到其他页面，否则停留在已删除的会话页面会报错 |
+| **`isJson` 标志** | 恋爱大师用纯文本流式（`isJson=false`），其他 Agent 用 JSON 事件流（`isJson=true`）。前端必须区分处理 |
 
-### 🟡 坑 7：@Lazy + ObjectProvider<ToolCallback[]>
-- **问题**：CGLIB 无法代理数组，直接 `@Lazy ToolCallback[]` 会报错
-- **正确做法**：用 `ObjectProvider<ToolCallback[]>` 延迟注入
+### 5.4 Agent 架构相关
 
-### 🟡 坑 8：LoveApp VectorStore Pipeline Bug
-- **问题**：`splitDocuments` 和 `enrichedDocuments` 计算了但 `vectorStore.add(documentList)` 入库的是原始文档
-- **正确做法**：`vectorStore.add(enrichedDocuments)`，已修复
-- **位置**：`LoveAppVectorStoreConfig.java`
+| 坑 | 说明 |
+|---|---|
+| **YuManus 必须用 per-request 创建** | 旧 `@Component` 单例模式会导致状态污染（messageList 残留、sessionId 混乱）。`YuManusAgent` 每次请求 `new`，不注册为 Spring Bean |
+| **Brave Search 工具严格隔离** | 只有 YuManusAgent 加载 brave-search 工具，其他 Agent 不加载。`buildYuManusTools()` 通过 `braveSearchRateLimiter.isBraveSearchTool()` 过滤 |
+| **Lombok `@Data` + 继承** | 子类必须加 `@EqualsAndHashCode(callSuper = true)`，否则 Lombok 会报错 |
+| **`@Component` 移除后 Lombok** | `YuManus.java` 移除 `@Component` 后，Lombok 的 `@Slf4j`/`@Data` 可能需要补充 `import lombok.*` |
 
-### 🟡 坑 9：iText 9 API 变更
-- **问题**：`setBold()` 和 `setFontFamily()` 方法不存在
-- **正确做法**：用 `setFont()` 替代 `setBold()`，用 `setFont("monospace")` 替代 `setFontFamily("monospace")`
-- **位置**：`ReportGeneratorTool.java`
+### 5.5 iText PDF 相关
 
-### 🟡 坑 10：前端 API 路径与后端不匹配
-- **问题**：前端 scholar 配置 `/ai/scholar/chat`，后端实际是 `/agent/academic/chat/sse`
-- **正确做法**：已修复前端路径，但以后新增接口时要前后端对齐
+| 坑 | 说明 |
+|---|---|
+| **iText 9 API 变更** | 用 `setFont()` 代替 `setBold()`，用 `setFont("monospace")` 代替 `setFontFamily("monospace")` |
 
 ---
 
-## 六、关键文件速查
-
-### 后端核心代码
+## 六、项目关键文件速查
 
 ```
-src/main/java/com/ry/ryaiagent/
-├── agent/
-│   ├── BaseAgent.java              # Agent 基类
-│   ├── ReActAgent.java             # ReAct 循环
-│   ├── ToolCallAgent.java          # 工具调用
-│   ├── YuManus.java                # 超级智能体（待改造）
-│   ├── academic/
-│   │   ├── AcademicConfig.java     # 学术研究员配置（@Value 全部外化）
-│   │   └── AcademicResearcherAgent.java
-│   └── code/
-│       ├── CodeCraftsmanConfig.java  # 代码工匠配置（@Value 全部外化）
-│       └── CodeCraftsmanAgent.java
-├── app/LoveApp.java                # 恋爱大师（ChatClient）
-├── controller/
-│   ├── AgentController.java        # 代码工匠 + 学术研究员 SSE 接口
-│   └── AiController.java           # 恋爱大师 + YuManus 接口
-├── rag/
-│   ├── AcademicKnowledgeBase.java  # 学术知识库（含 ingestAbstract）
-│   ├── AcademicVectorStoreConfig.java
-│   ├── LoveAppVectorStoreConfig.java  # 已修复 pipeline bug
-│   ├── LoveAppRagCustomAdvisorFactory.java
-│   ├── MyTokenTextSplitter.java
-│   └── MyKeywordEnricher.java
-├── tool/
-│   ├── CodeExecutionTool.java      # 沙箱执行
-│   ├── FileReadTool.java
-│   ├── FileWriteTool.java
-│   ├── WebSearchTool.java
-│   └── research/
-│       ├── PaperSearchTool.java    # arXiv + PubMed + Semantic Scholar
-│       ├── PDFParseTool.java       # PDFBox 3.0.4
-│       ├── KnowledgeBaseSearchTool.java
-│       └── ReportGeneratorTool.java  # iText 9 PDF 报告
-└── dto/
-    ├── AcademicRequest.java
-    ├── AcademicResponse.java
-    ├── CodeRequest.java
-    └── CodeResponse.java
-```
-
-### 配置文件
-
-```
-src/main/resources/
-├── application.yml              # 主配置（所有 Agent 参数外化）
-├── application-local.yml        # 本地 profile（RDS 连接、API Key）
-├── mcp-servers.json             # MCP Server 注册
-├── logback-spring.xml           # 日志配置
-├── prompts/
-│   ├── code-craftsman.txt       # 代码工匠 Prompt
-│   └── academic-researcher.txt  # 学术研究员 Prompt
-└── db/migration/
-    ├── V1__init_schema.sql
-    ├── V2__add_pgvector_extension.sql
-    └── V3__create_vector_tables.sql
-```
-
-### 前端核心
-
-```
-ry-ai-agent-frontend/src/
-├── api/index.js                 # API 调用（含 chatWithScholar、uploadAcademicPDF）
-├── views/ChatView.vue           # 主聊天页面（4 个智能体切换）
-├── components/chat/
-│   ├── ChatWindow.vue           # 消息展示
-│   └── ChatInput.vue            # 输入框 + 文件上传（acceptFiles prop）
-└── router/index.js
-```
-
-### 文档
-
-```
-docs/
-├── phase4-integration-guide.md  # 联调测试用例 + 打包部署方案
-├── test/academic-rag-test-report.md  # RAG 测试报告
-└── design/                      # 设计文档
-```
-
-### 测试脚本
-
-```
-scripts/test/
-├── academic_rag_test.py         # RAG 测试（--step build/rag/bench）
-└── test_papers.json             # 10 篇测试论文数据
+ry-ai-agent/
+├── src/main/java/com/ry/ryaiagent/
+│   ├── agent/
+│   │   ├── BaseAgent.java                    # 抽象基类，runFlux() + jsonEvent/emitSinkEvent
+│   │   ├── ReActAgent.java                   # ReAct 循环抽象
+│   │   ├── ToolCallAgent.java                # 工具调用 Agent（thinkForStream/actForStream）
+│   │   ├── YuManusAgent.java                 # 通用兜底 Agent（per-request，Brave Search）
+│   │   ├── YuManus.java                      # 旧版 @Deprecated，保留参考
+│   │   ├── academic/                         # 学术研究员 Agent + Config
+│   │   ├── code/                             # 代码工匠 Agent + Config
+│   │   ├── model/                            # AgentState 等模型
+│   │   └── router/
+│   │       ├── AgentOrchestrator.java        # 编排器（串行协作 + routeToGeneral）
+│   │       ├── AgentRouter.java              # LLM 路由分类
+│   │       └── BraveSearchRateLimitInterceptor.java  # Brave Search 限流
+│   ├── controller/
+│   │   ├── AgentController.java              # 代码/学术 Agent SSE 接口
+│   │   ├── AiController.java                 # 恋爱大师 + YuManus 接口
+│   │   ├── RouterAgentController.java        # 路由分发接口
+│   │   └── SessionController.java            # 会话 CRUD
+│   ├── rag/                                  # RAG 知识库
+│   ├── tools/                                # 工具类
+│   └── service/                              # SessionService 等
+├── src/main/resources/
+│   ├── application.yml                       # 主配置
+│   ├── mcp-servers.json                      # MCP 服务器配置
+│   ├── prompts/                              # Agent System Prompt
+│   └── db/migration/                         # Flyway 迁移脚本
+├── ry-ai-agent-frontend/
+│   └── src/
+│       ├── components/
+│       │   ├── ChatView.vue                  # 主聊天界面
+│       │   ├── ChatWindow.vue                # 消息渲染（agent_source 图标）
+│       │   └── Sidebar.vue                   # 侧边栏（会话列表 + Agent 入口）
+│       ├── views/                            # 页面
+│       ├── api/                              # 后端 API 封装
+│       └── stores/                           # Pinia 状态管理
+├── docs/
+│   ├── design/                               # 设计文档
+│   └── test/                                 # 测试报告
+└── scripts/test/                             # 测试脚本
 ```
 
 ---
 
 ## 七、RDS 连接信息
 
-```
-Host:     pgm-2ze35dr08wjkom718o.rwlb.rds.aliyuncs.com
-Port:     5432
-Database: vector_rag
-User:     academic_user
-Password: Ry123+++  (YAML 中需双引号包裹)
-```
-
-IDEA 直连，无需 SSH 隧道。Python psycopg2 也可直连。
+- Host: `pgm-2ze35dr08wjkom718o.rwlb.rds.aliyuncs.com:5432/vector_rag`
+- User: `academic_user`
+- Password: `Ry123+++`（YAML 中需双引号）
+- IDEA 直连，无需 SSH 隧道
+- **部署线上必须换新 RDS 实例**
 
 ---
 
-## 八、启动命令
+## 八、下一步计划
 
-```bash
-# 后端
-cd D:\WorkBuddy\ry-ai-agent
-set JAVA_HOME=D:\soft\Java\jdk-21
-.\mvnw.cmd spring-boot:run
+1. **测试验证 v3 之后的改动**：YuManusAgent + Brave Search MCP + BraveSearchRateLimitInterceptor，验证后提交打 tag `v4`
+2. **部署上线前必须解决**：RDS 隔离、user_id 用户数据隔离、文件路径硬编码
+3. **CodeExecutionTool Docker 沙箱迁移**：从本地降级模式迁移到云服务器 Docker
+4. **Brave Search 生产部署**：从 Stdio 模式切换到 SSE/Streamable-HTTP 模式
+5. **Spring AI DashScope `responseData()` 双重转义**：关注 Spring AI 后续版本修复
 
-# 前端（另一个终端）
-cd D:\WorkBuddy\ry-ai-agent\ry-ai-agent-frontend
-npm.cmd install   # 首次
-npm.cmd run dev
-```
+---
 
-- 后端：`http://localhost:8123/api`
-- 前端：`http://localhost:3000`
-- Swagger：`http://localhost:8123/api/swagger-ui.html`
+## 九、部署上线提醒（老板要求：每次部署前必须提醒）
+
+1. **RDS 隔离**：本地和云服务器共用同一 RDS → 无用户隔离，别人能看到你的会话。部署线上必须换全新 RDS 实例，隔离本机测试数据。后续需加 user_id 做多用户隔离。
+2. **文件路径硬编码**：严禁写死 Windows `D:\` 路径，工作目录必须通过 yml 配置。PDF 导出文件存云服务器磁盘目录，不存数据库；网页下载是后端读取磁盘文件流式下发给浏览器。
+3. **用户数据隔离**：当前 agent_session 表无 user_id 字段，无用户隔离。上线前必须解决。

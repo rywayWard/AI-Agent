@@ -4,6 +4,9 @@ package com.ry.ryaiagent.agent;
 import com.ry.ryaiagent.advisor.MyLoggerAdvisor;
 import com.ry.ryaiagent.agent.model.AgentState;
 import cn.hutool.core.util.StrUtil;
+import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -17,10 +20,15 @@ import reactor.core.publisher.Flux;
 import java.util.List;
 
 /**
- * 鱼皮的 AI 超级智能体（拥有自主规划能力，可以直接使用）
- * 继承 ToolCallAgent，实现 runFlux 方法
+ * 鱼皮的 AI 超级智能体（已废弃，保留作参考）
+ * 已被 YuManusAgent 替代：per-request 创建，状态隔离，统一 SSE 事件格式
+ *
+ * @deprecated 使用 {@link com.ry.ryaiagent.agent.YuManusAgent} 替代
  */
-@Component
+@Deprecated
+@EqualsAndHashCode(callSuper = true)
+@Data
+@Slf4j
 public class YuManus extends ToolCallAgent {
 
     public YuManus(ToolCallback[] allTools, ChatModel dashscopeChatModel,

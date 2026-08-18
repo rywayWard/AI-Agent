@@ -1,24 +1,30 @@
 package com.ry.ryaiagent.agent.router;
 
 import com.ry.ryaiagent.agent.BaseAgent;
+import com.ry.ryaiagent.agent.YuManusAgent;
 import com.ry.ryaiagent.agent.academic.AcademicConfig;
 import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
 import com.ry.ryaiagent.service.SessionService;
+import com.ry.ryaiagent.tools.TerminateTool;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -52,6 +58,16 @@ public class AgentOrchestrator {
 
     private final SessionService sessionService;
 
+    /** MCP 工具提供者（由 spring-ai-starter-mcp-client 自动注入，包含 amap-maps 等工具） */
+    @Resource
+    private ToolCallbackProvider mcpToolCallbackProvider;
+
+    @Value("${app.yu-manus.max-steps:5}")
+    private int yuManusMaxSteps;
+
+    @Value("${app.yu-manus.temperature:0.7}")
+    private double yuManusTemperature;
+
     public AgentOrchestrator(
             SessionService sessionService,
             @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
@@ -74,18 +90,117 @@ public class AgentOrchestrator {
     public Flux<ServerSentEvent<String>> collaborate(String userMessage, String sessionId, List<String> agentTypes) {
         log.info("AgentOrchestrator: collaborate started, agents={}, sessionId={}", agentTypes, sessionId);
 
-        // 目前只支持 code+academic 组合
+        // code+academic 协作模式
         if (agentTypes.size() == 2
                 && agentTypes.contains("academic")
                 && agentTypes.contains("code")) {
             return collaborateAcademicThenCode(userMessage, sessionId);
         }
 
+        // 通用兜底：YuManusAgent
+        if (agentTypes.size() == 1 && agentTypes.contains("general")) {
+            return routeToGeneral(userMessage, sessionId);
+        }
+
         // 不支持的组合，降级为通用
-        return Flux.just(ServerSentEvent.<String>builder()
-                .event("message")
-                .data("{\"type\":\"error\",\"content\":\"Unsupported agent combination\",\"step\":0}")
-                .build());
+        log.warn("Unsupported agent combination: {}, fallback to YuManusAgent", agentTypes);
+        return routeToGeneral(userMessage, sessionId);
+    }
+
+    /**
+     * 路由到通用兜底（YuManusAgent）
+     * 创建 per-request 实例，加载历史消息，注入高德地图 MCP 工具，输出带 agent_source 的 SSE 事件
+     */
+    public Flux<ServerSentEvent<String>> routeToGeneral(String userMessage, String sessionId) {
+        log.info("AgentOrchestrator: routing to YuManusAgent for session={}", sessionId);
+
+        // 构建 YuManusAgent 工具集：TerminateTool + 高德地图 MCP 工具
+        ToolCallback[] yuManusTools = buildYuManusTools(sessionId);
+
+        // 创建 YuManusAgent 实例（每次请求新建，保证状态隔离）
+        YuManusAgent agent = new YuManusAgent(yuManusTools, dashscopeChatModel, yuManusTemperature, yuManusMaxSteps);
+        agent.setSessionId(sessionId);
+
+        // 加载历史消息
+        loadHistoryMessages(agent, sessionId);
+
+        StringBuilder fullResponse = new StringBuilder();
+        AtomicReference<Integer> lastStep = new AtomicReference<>(0);
+
+        return agent.runFlux(userMessage)
+                .doOnNext(data -> {
+                    try {
+                        if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
+                            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+                            try {
+                                var node = mapper.readTree(data);
+                                if (node.has("content")) {
+                                    fullResponse.append(node.get("content").asText());
+                                }
+                                if (node.has("step")) {
+                                    lastStep.set(node.get("step").asInt());
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                    } catch (Exception ignored) {}
+                })
+                .doOnComplete(() -> {
+                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
+                        try {
+                            sessionService.saveMessage(sessionId, "yu_manus", "assistant",
+                                    fullResponse.toString(), "answer", lastStep.get());
+                        } catch (Exception e) {
+                            log.warn("Failed to save YuManusAgent response: {}", e.getMessage());
+                        }
+                    }
+                })
+                .doOnCancel(() -> {
+                    log.info("YuManusAgent cancelled by client");
+                    agent.setCancelled(true);
+                })
+                .map(data -> addAgentSource(data, "yu_manus"));
+    }
+
+    /**
+     * 构建 YuManusAgent 工具集：TerminateTool + 高德地图 MCP 工具
+     * 只有 YuManusAgent 加载高德地图工具，其他 Agent 严格隔离
+     */
+    private ToolCallback[] buildYuManusTools(String sessionId) {
+        List<ToolCallback> tools = new ArrayList<>();
+
+        // 1. 基础工具：TerminateTool
+        tools.addAll(List.of(ToolCallbacks.from(new TerminateTool())));
+
+        // 2. 高德地图 MCP 工具（仅 YuManusAgent 加载，严格隔离）
+        if (mcpToolCallbackProvider != null) {
+            try {
+                ToolCallback[] mcpTools = mcpToolCallbackProvider.getToolCallbacks();
+                int amapCount = 0;
+                for (ToolCallback tool : mcpTools) {
+                    String toolName = tool.getToolDefinition().name();
+                    if (isAmapTool(toolName)) {
+                        tools.add(tool);
+                        amapCount++;
+                        log.debug("YuManusAgent loaded amap-maps tool: {}", toolName);
+                    }
+                }
+                log.info("YuManusAgent loaded {} amap-maps MCP tools", amapCount);
+            } catch (Exception e) {
+                log.warn("Failed to load amap-maps MCP tools, continuing without map tools: {}", e.getMessage());
+            }
+        }
+
+        return tools.toArray(new ToolCallback[0]);
+    }
+
+    /**
+     * 判断是否为高德地图相关工具
+     * MCP 工具名格式：amap-maps_xxx（Spring AI MCP Client 会以 MCP server 名作为前缀）
+     */
+    private boolean isAmapTool(String toolName) {
+        if (toolName == null) return false;
+        String lower = toolName.toLowerCase();
+        return lower.startsWith("amap") || lower.contains("amap-maps") || lower.contains("amap_maps");
     }
 
     /**

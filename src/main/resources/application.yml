@@ -13,6 +13,8 @@ spring:
       client:
         stdio:
           servers-configuration: classpath:mcp-servers.json
+        toolcallback:
+          enabled: true
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/vector_rag}
     username: ${DB_USERNAME:academic_user}

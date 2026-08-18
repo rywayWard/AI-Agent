@@ -57,14 +57,6 @@ const experts = [
     bgColor: 'var(--agent-scholar-bg)',
     agentType: 'academic_researcher',
   },
-  {
-    key: 'super-agent',
-    label: '超级智能体',
-    icon: '✦',
-    color: 'var(--agent-super)',
-    bgColor: 'var(--agent-super-bg)',
-    agentType: 'yu_manus',
-  },
 ]
 
 // 全部智能体（用于会话列表查询）

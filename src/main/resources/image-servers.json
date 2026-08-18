@@ -1,4 +1,4 @@
-"ry-image-search-mcp-server": {
+"ry-image-search-mcp-server":{
 "command": "java",
 "args": [
 "-Dspring.ai.mcp.server.stdio=true",

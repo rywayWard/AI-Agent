@@ -1,13 +1,17 @@
 package com.ry.ryaiagent.controller;
 
 
-import com.ry.ryaiagent.agent.YuManus;
+import com.ry.ryaiagent.agent.YuManusAgent;
 import com.ry.ryaiagent.app.LoveApp;
 import com.ry.ryaiagent.service.SessionService;
+import com.ry.ryaiagent.tools.TerminateTool;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.ToolCallbackProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,6 +22,8 @@ import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import reactor.core.publisher.Flux;
 
 import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 
 @RestController
@@ -29,16 +35,19 @@ public class AiController {
     private LoveApp loveApp;
 
     @Resource
-    private ToolCallback[] allTools;
-
-    @Resource
     private ChatModel dashscopeChatModel;
 
-    @Resource
-    private YuManus yuManus;
+    @Value("${app.yu-manus.max-steps:5}")
+    private int yuManusMaxSteps;
+
+    @Value("${app.yu-manus.temperature:0.7}")
+    private double yuManusTemperature;
 
     @Resource
     private SessionService sessionService;
+
+    @Resource
+    private ToolCallbackProvider mcpToolCallbackProvider;
 
     /**
      * 同步调用 AI 恋爱大师应用
@@ -129,12 +138,33 @@ public class AiController {
     }
 
     /**
-     * 流式调用 Manus 超级智能体（SseEmitter 方式，兼容旧前端）
+     * 流式调用 YuManusAgent 通用兜底（SseEmitter 方式，兼容旧前端）
+     * 工具集：TerminateTool + 高德地图 MCP 工具（仅此 Agent 加载，严格隔离）
      */
     @GetMapping("/manus/chat")
     public SseEmitter doChatWithManus(String message) {
         SseEmitter sseEmitter = new SseEmitter(300000L);
-        yuManus.runFlux(message)
+        // 构建 YuManusAgent 工具集
+        List<ToolCallback> toolsList = new ArrayList<>();
+        toolsList.addAll(List.of(ToolCallbacks.from(new TerminateTool())));
+        // 加载高德地图 MCP 工具
+        if (mcpToolCallbackProvider != null) {
+            try {
+                ToolCallback[] mcpTools = mcpToolCallbackProvider.getToolCallbacks();
+                for (ToolCallback tool : mcpTools) {
+                    String toolName = tool.getToolDefinition().name();
+                    if (toolName != null && toolName.toLowerCase().startsWith("amap")) {
+                        toolsList.add(tool);
+                    }
+                }
+            } catch (Exception e) {
+                log.warn("Failed to load amap-maps MCP tools: {}", e.getMessage());
+            }
+        }
+        ToolCallback[] yuManusTools = toolsList.toArray(new ToolCallback[0]);
+        // 创建 per-request 实例，保证状态隔离
+        YuManusAgent agent = new YuManusAgent(yuManusTools, dashscopeChatModel, yuManusTemperature, yuManusMaxSteps);
+        agent.runFlux(message)
                 .subscribe(
                         data -> {
                             try {

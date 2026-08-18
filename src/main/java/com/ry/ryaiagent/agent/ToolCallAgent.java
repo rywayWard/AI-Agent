@@ -36,7 +36,7 @@ public abstract class ToolCallAgent extends ReActAgent {
     private final ToolCallback[] availableTools;
 
     // 保存工具调用信息的响应结果（要调用哪些工具）
-    private ChatResponse toolCallChatResponse;
+    protected ChatResponse toolCallChatResponse;
 
     // 工具调用管理者
     private final ToolCallingManager toolCallingManager;

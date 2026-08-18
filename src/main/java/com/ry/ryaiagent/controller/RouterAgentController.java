@@ -1,6 +1,5 @@
 package com.ry.ryaiagent.controller;
 
-import com.ry.ryaiagent.agent.YuManus;
 import com.ry.ryaiagent.agent.academic.AcademicConfig;
 import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
@@ -65,9 +64,6 @@ public class RouterAgentController {
 
     @Resource
     private LoveApp loveApp;
-
-    @Resource
-    private YuManus yuManus;
 
     public RouterAgentController(
             AgentRouter agentRouter,
@@ -351,47 +347,11 @@ public class RouterAgentController {
     }
 
     /**
-     * 路由到通用兜底（YuManus）
-     * YuManus 原本输出 JSON 事件，直接透传
+     * 路由到通用兜底（YuManusAgent）
+     * 委托 AgentOrchestrator 统一创建 per-request 实例，输出带 agent_source 的 SSE 事件
      */
     private Flux<ServerSentEvent<String>> routeToGeneral(String message, String sessionId) {
-        StringBuilder fullResponse = new StringBuilder();
-        AtomicReference<Integer> lastStep = new AtomicReference<>(0);
-
-        // 加载数据库历史消息，注入 YuManus 上下文（跨轮对话记忆）
-        loadHistoryMessages(yuManus, sessionId);
-
-        return yuManus.runFlux(message)
-                .doOnNext(data -> {
-                    try {
-                        if (data.contains("\"type\":\"answer\"") || data.contains("\"type\": \"answer\"")) {
-                            com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
-                            try {
-                                var node = mapper.readTree(data);
-                                if (node.has("content")) {
-                                    fullResponse.append(node.get("content").asText());
-                                }
-                                if (node.has("step")) {
-                                    lastStep.set(node.get("step").asInt());
-                                }
-                            } catch (Exception ignored) {}
-                        }
-                    } catch (Exception ignored) {}
-                })
-                .doOnComplete(() -> {
-                    if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
-                        try {
-                            sessionService.saveMessage(sessionId, "yu_manus", "assistant",
-                                    fullResponse.toString(), "answer", lastStep.get());
-                        } catch (Exception e) {
-                            log.warn("Failed to save assistant message: {}", e.getMessage());
-                        }
-                    }
-                })
-                .map(data -> ServerSentEvent.<String>builder()
-                        .event("message")
-                        .data(data)
-                        .build());
+        return agentOrchestrator.routeToGeneral(message, sessionId);
     }
 
     /**
