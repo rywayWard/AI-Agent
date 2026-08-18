@@ -47,12 +47,14 @@ public class AcademicResearcherAgent extends ToolCallAgent {
         this.setNextStepPrompt("""
                 Analyze the current research task and decide the next action:
                 1. If you need to search local literature, use searchKnowledgeBase
-                2. If local results are insufficient, use searchPapers to search arXiv/PubMed/Semantic Scholar
+                2. If local results are insufficient, use searchPapers to search arXiv/PubMed/OpenAlex
                 3. If you need to parse an uploaded PDF paper, use parsePDF
-                4. If research is complete and you need to generate a report, use generateReport
-                5. If the task is complete, use doTerminate
+                4. If the user requests a PDF report, use generateReport (only for PDF)
+                5. If the user requests JSON / code / Markdown output, output it directly in your final reply (do NOT call generateReport)
+                6. If the task is complete, use doTerminate
                 Note: searchPapers results are automatically cached to local knowledge base.
                 Always explain your reasoning before taking action. Ensure all claims are backed by citations.
+                IMPORTANT: Before calling doTerminate, if you mentioned you would output X, Y, Z, you MUST include the full X, Y, Z content in your final reply. Never "announce without executing".
                 """);
         this.setMaxSteps(maxSteps);
         this.customChatOptions = DashScopeChatOptions.builder()

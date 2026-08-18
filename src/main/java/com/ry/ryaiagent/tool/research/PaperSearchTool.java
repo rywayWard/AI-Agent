@@ -139,7 +139,9 @@ public class PaperSearchTool {
     private List<Map<String, Object>> searchOpenAlex(String query, Integer yearFrom, Integer yearTo, int max) {
         // 判断是否为标题式查询 → 用 title.search 精确匹配
         boolean isTitle = isTitleQuery(query);
-        String searchParam = isTitle ? "title.search" : "search";
+        // OpenAlex 有效搜索字段：default.search / title.search / title_and_abstract.search
+        // 注意：不能用 "search"（不是有效字段，API 会返回错误）
+        String searchParam = isTitle ? "title.search" : "default.search";
 
         StringBuilder urlBuilder = new StringBuilder(openalexBaseUrl);
         urlBuilder.append("/works?");

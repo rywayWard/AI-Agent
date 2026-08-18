@@ -54,13 +54,37 @@
 - **第三版 (v3)**：git tag `v3`，commit `9c7ad6b`，多Agent协作完成
   - 回退命令：`git checkout v3 -- .`
   - 核心改动：AgentOrchestrator 编排器（串行：学术研究员 → 代码工匠，handoff 事件）；AgentRouter 支持 `code+academic` 组合标签；RouterAgentController 新增 `routeToCollaboration` 分支；ChatWindow.vue 根据 `agent_source` 渲染不同 Agent 图标；ChatView.vue 解析 `agent_source` + `handoff` 事件
+- **第四版 (v4)**：git tag `v4`，commit `92713cb`，高德 MCP 替换 Brave Search
+  - 核心改动：mcp-servers.json 只配 amap-maps；application.yml 删除 brave-search 配置；BraveSearchRateLimitInterceptor 删除；YuManusAgent 重构为 per-request + 加载 amap 工具；AgentOrchestrator 加 buildYuManusTools + isAmapTool 三段过滤
+- **第五版 (v5)**：git tag `v5`，commit `4889a79`，学术搜索 + Prompt 修复
+  - 核心改动：Semantic Scholar→OpenAlex 替换（QQ 邮箱可访问、无需 Key）；arXiv HTTPS 跳转修复（`setMaxRedirectCount(3)`）；OpenAlex 过滤字段 `search→default.search` 修复；学术研究员 prompt 加"不要宣布而不执行"自检规则
+- **第六版 (v6)**：多 Agent 协作前端断连 bug 修复
+  - 核心改动：AgentOrchestrator 学术研究员阶段 `.filter()` 过滤 `type:done` 中间事件，避免前端 ChatView.vue 第一个 done 就断连；buildAcademicPrompt 从"强输出 JSON"改为"输出自然语言 Markdown 研究报告"；加重"禁止预告、必须直接输出报告内容"约束
 
 ## 部署上线注意事项（老板要求：每次部署前必须提醒）
 1. **RDS 隔离**：本地和云服务器共用同一 RDS → 无用户隔离，别人能看到你的会话。部署线上必须换全新 RDS 实例，隔离本机测试数据。后续需加 user_id 做多用户隔离。
 2. **文件路径硬编码**：严禁写死 Windows `D:\` 路径，工作目录必须通过 yml 配置。PDF 导出文件存云服务器磁盘目录，不存数据库；网页下载是后端读取磁盘文件流式下发给浏览器。
 3. **用户数据隔离**：当前 agent_session 表无 user_id 字段，无用户隔离。上线前必须解决。
 
-## Planned Changes (TODO)
+## 学术搜索工具（PaperSearchTool）
+- **arXiv**：必须用 HTTPS（`https://export.arxiv.org/api/query`），HTTP 会 301 重定向，Hutool 需手动启用重定向
+- **arXiv 标题搜索**：标题式查询（5+词含虚词）自动用 `ti:` 前缀替代 `all:`，提高精确匹配
+- **arXiv ID 版本号**：解析时去掉 v1/v2 后缀（`arxivId.replaceAll("v\\d+$", "")`）
+- **OpenAlex**（v3 起替换 Semantic Scholar）：免费无需 Key，加 `mailto=` 进 polite pool (10 RPS)
+  - 250M+ 论文，引用数据齐全，支持按引用数排序（`sort=cited_by_count:desc`）
+  - 标题搜索用 `filter=title.search:`，通用搜索用 `search=` 参数
+  - 摘要存储为 inverted index，需重建（`reconstructAbstract()` 方法）
+  - 配置：yml `app.academic-researcher.openalex.mailto`，填邮箱即可
+  - QQ 邮箱可直接用（不同于 S2，OpenAlex 不限制邮箱）
+- **Semantic Scholar 已移除**（v3）：无 Key 时 429 限流严重，申请被拒（qq.com 被封），用 OpenAlex 替代
+- **PubMed**：适合生物医学论文，计算机科学论文覆盖差
+
+## MCP 工具架构（当前：高德地图）
+- **mcp-servers.json**：仅配置 `amap-maps`（Stdio 模式，npx.cmd 启动，AMAP_MAPS_API_KEY 从环境变量读取）
+- **Brave Search 已完全移除**：BraveSearchRateLimitInterceptor 已删除，yml 中 brave-search 配置已清除
+- **工具隔离**：高德地图 MCP 工具仅 YuManusAgent 加载（通过 `isAmapTool()` 筛选），代码工匠/学术研究员/恋爱大师不加载
+- **部署注释**：Linux 服务器 command 从 `npx.cmd` 改为 `npx`；高德 MCP 仅支持地理天气类工具，无通用网页搜索
+- **YuManusAgent**：per-request 创建，工具集 = TerminateTool + 高德 MCP 工具
 - **CodeExecutionTool Docker 沙箱 → 云服务器 Docker**：当前 `docker.enabled=false`，本地降级模式只支持 Python/JS/Java/SQL。计划迁移到云服务器 Docker，支持全语言（C++/Go/Rust/TS 等）
   - 方案 A（首选）：DOCKER_HOST 远程直连，代码零修改，`set DOCKER_HOST=tcp://云服务器IP:2375`
   - 方案 B（备选）：改代码用 Docker REST API，更安全，适合生产

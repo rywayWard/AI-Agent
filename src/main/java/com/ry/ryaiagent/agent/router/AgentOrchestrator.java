@@ -253,6 +253,11 @@ public class AgentOrchestrator {
                         }
                     } catch (Exception ignored) {}
                 })
+                // ★ 关键修复：过滤掉学术研究员阶段自己 push 的 done 事件
+                // 多 Agent 协作模式下，前端 ChatView 在收到任意 done 事件时会立即关闭 EventSource，
+                // 导致后续的 handoff + 代码工匠阶段事件全部丢失。
+                // → 解决方案：中间阶段不发 done，让 handoff + 代码工匠的 done 作为真正的结束信号。
+                .filter(data -> !(data.contains("\"type\":\"done\"") || data.contains("\"type\": \"done\"")))
                 .doOnComplete(() -> {
                     log.info("Academic phase completed, response length: {}", academicFullResponse.length());
                     // 保存学术研究员输出到 session_message
@@ -348,31 +353,44 @@ public class AgentOrchestrator {
     }
 
     /**
-     * 构造学术研究员强约束 Prompt：要求输出 JSON 格式技术方案
+     * 构造学术研究员协作模式 Prompt：输出自然语言研究报告
+     *
+     * 设计要点：
+     * 1. 学术研究员不需要输出 JSON 协议——下游代码工匠可以直接读自然语言
+     * 2. 报告给两个消费者看：①代码工匠用来编码；②终端用户在前端看到
+     * 3. 重点是"可执行的技术细节"，而非学术化的格式
+     * 4. 强制要求：禁止"预告后再输出"——必须一次性输出完整报告内容，禁止分两步走
      */
     private String buildAcademicPrompt(String userMessage) {
         return """
                 用户需求：%s
-                
-                请进行学术研究，输出标准 JSON 格式的技术方案，格式如下：
-                ```json
-                {
-                  "research_summary": "研究概述",
-                  "key_findings": ["发现1", "发现2"],
-                  "technical_approach": "技术方案描述",
-                  "recommended_libraries": ["库名1", "库名2"],
-                  "algorithm_design": "算法设计描述",
-                  "data_sources": ["数据源1"],
-                  "implementation_steps": ["步骤1", "步骤2", "步骤3"],
-                  "code_structure": "代码结构建议",
-                  "references": ["参考1"]
-                }
-                ```
-                
-                注意：
-                1. 必须输出上述 JSON 格式，不要输出其他闲聊文本
-                2. technical_approach 和 implementation_steps 要具体到可直接编码的程度
-                3. 如果有相关论文或API，请在 references 和 data_sources 中给出
+
+                你正在参与多 Agent 协作任务：你是「学术研究员」，负责调研并输出一份研究报告。
+                下游会有「代码工匠」基于你的报告编写代码。
+
+                【强制输出要求】请在本次回复中一次性、完整地输出以下研究报告（不要先说"我会输出 X"再输出 X，直接输出内容）：
+
+                ## 1. 研究结论摘要
+                用 1-2 句话总结核心发现。
+
+                ## 2. 关键算法/技术发现
+                列出 2-3 条最核心的技术发现，附论文/资料出处（如 [arXiv:XXXX.XXXXX]）。
+
+                ## 3. 技术实现建议
+                具体到可直接编码的程度：算法步骤、调用流程、坑点提示（这是最关键的部分，代码工匠会照着实现）。
+
+                ## 4. 推荐使用的库/框架
+                按优先级排序，每个写一句话说明用途。
+
+                ## 5. 数据来源与参考文献
+                列出关键论文/官方文档链接。
+
+                ⚠️ 注意：
+                - 本次回复必须包含以上 5 个部分的实际内容，禁止只输出"我即将输出报告"的预告
+                - 报告受众是工程师，重点是可操作性而非学术格式
+                - 用中文撰写，专有名词/库名/论文标题保留英文
+                - 不需要再次调用工具，已检索到的论文信息直接组织成报告输出即可
+                - 输出完整报告后再调用 doTerminate
                 """.formatted(userMessage);
     }
 
@@ -382,12 +400,16 @@ public class AgentOrchestrator {
     private String buildCodePrompt(String userMessage, String academicOutput) {
         return """
                 用户需求：%s
-                
-                以下是学术研究员给出的技术方案（JSON格式），请基于此方案编写代码：
-                
+
+                以下是学术研究员给出的研究报告，请基于报告编写完整可运行的代码：
+
                 %s
-                
-                请根据以上技术方案，直接编写完整可运行的代码。如果方案中推荐了特定库，请使用这些库。
+
+                要求：
+                1. 直接编写代码，不要先写"我会怎么做"的解释
+                2. 如果报告里推荐了特定库，请使用这些库
+                3. 代码必须可运行，包含必要的 import 和注释
+                4. 关键算法部分添加简短说明
                 """.formatted(userMessage, academicOutput);
     }
 
