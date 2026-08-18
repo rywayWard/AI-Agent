@@ -72,17 +72,14 @@ public class AcademicConfig {
     @Value("${app.academic-researcher.pubmed.timeout:30}")
     private int pubmedTimeout;
 
-    @Value("${app.academic-researcher.semantic-scholar.enabled:true}")
-    private boolean semanticScholarEnabled;
+    @Value("${app.academic-researcher.openalex.enabled:true}")
+    private boolean openalexEnabled;
 
-    @Value("${app.academic-researcher.semantic-scholar.base-url:https://api.semanticscholar.org/graph/v1}")
-    private String semanticScholarBaseUrl;
+    @Value("${app.academic-researcher.openalex.base-url:https://api.openalex.org}")
+    private String openalexBaseUrl;
 
-    @Value("${app.academic-researcher.semantic-scholar.api-key:}")
-    private String semanticScholarApiKey;
-
-    @Value("${app.academic-researcher.semantic-scholar.timeout:30}")
-    private int semanticScholarTimeout;
+    @Value("${app.academic-researcher.openalex.mailto:}")
+    private String openalexMailto;
 
     @Value("${app.academic-researcher.vector-store.similarity-threshold:0.7}")
     private double similarityThreshold;
@@ -111,7 +108,7 @@ public class AcademicConfig {
             PaperSearchTool paperSearchTool = new PaperSearchTool(
                     arxivEnabled, arxivBaseUrl, arxivTimeout,
                     pubmedEnabled, pubmedBaseUrl, pubmedApiKey, pubmedTimeout,
-                    semanticScholarEnabled, semanticScholarBaseUrl, semanticScholarApiKey, semanticScholarTimeout,
+                    openalexEnabled, openalexBaseUrl, openalexMailto,
                     academicKnowledgeBase
             );
             java.util.Collections.addAll(toolList, ToolCallbacks.from(paperSearchTool));

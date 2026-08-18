@@ -99,18 +99,17 @@ app:
       knowledge-base-search-enabled: true
     arxiv:
       enabled: true
-      base-url: http://export.arxiv.org/api/query
+      base-url: https://export.arxiv.org/api/query
       timeout: 30
     pubmed:
       enabled: true
       base-url: https://eutils.ncbi.nlm.nih.gov/entrez/eutils
       api-key: ${PUBMED_API_KEY:}
       timeout: 30
-    semantic-scholar:
+    openalex:
       enabled: true
-      base-url: https://api.semanticscholar.org/graph/v1
-      api-key: ${SEMANTIC_SCHOLAR_API_KEY:}
-      timeout: 30
+      base-url: https://api.openalex.org
+      mailto: ${OPENALEX_MAILTO:}
     vector-store:
       table-name: academic_vectors
       dimensions: 1536
