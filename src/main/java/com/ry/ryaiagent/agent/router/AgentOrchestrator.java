@@ -396,6 +396,12 @@ public class AgentOrchestrator {
 
     /**
      * 构造代码工匠 Prompt：用户原始问题 + 学术输出
+     *
+     * 设计要点：
+     * 1. 代码工匠必须先用 writeFile 写代码，再 executeCode 验证
+     * 2. 沙箱可能因安全策略或缺少依赖导致 executeCode 失败——这不影响代码交付
+     * 3. writeFile 成功 = 代码已生成，用户可以拿走跑。executeCode 只是验证手段，不是目的
+     * 4. 强制要求：禁止"预告"——不要先说"我将编写代码"，直接 writeFile 写代码
      */
     private String buildCodePrompt(String userMessage, String academicOutput) {
         return """
@@ -405,11 +411,20 @@ public class AgentOrchestrator {
 
                 %s
 
-                要求：
-                1. 直接编写代码，不要先写"我会怎么做"的解释
-                2. 如果报告里推荐了特定库，请使用这些库
-                3. 代码必须可运行，包含必要的 import 和注释
-                4. 关键算法部分添加简短说明
+                【强制工作流程】
+                1. 第一步：直接调用 writeFile 写代码文件（不要先解释"我将做什么"，直接写代码）
+                2. 第二步：调用 executeCode 验证代码是否可运行
+                3. 如果 executeCode 因安全策略（如 Blocked import）或缺少第三方库失败：
+                   - 代码仍然有效！writeFile 已经写好了代码文件
+                   - 直接在回复中输出完整代码（使用 Markdown 代码块），告知用户在本地环境运行
+                   - 然后调用 doTerminate 结束
+                4. 如果 executeCode 成功：输出运行结果和代码，然后 doTerminate
+
+                ⚠️ 关键规则：
+                - 沙箱执行失败 ≠ 代码生成失败。用户需要的是代码本身，不是沙箱执行结果
+                - 沙箱可能因安全策略拦截 import os 等常规操作，这不代表代码有问题
+                - 沙箱没有 ultralytics/opencv 等第三方库，但这不影响代码的正确性
+                - 禁止因 executeCode 失败就跳过代码输出
                 """.formatted(userMessage, academicOutput);
     }
 

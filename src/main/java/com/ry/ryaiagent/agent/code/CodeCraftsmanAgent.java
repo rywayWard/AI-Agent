@@ -50,7 +50,8 @@ public class CodeCraftsmanAgent extends ToolCallAgent {
                 2. If you need to write or modify code, use writeFile
                 3. If you need to verify code, use executeCode
                 4. If you need to search for solutions, use searchStackOverflow
-                5. If the task is complete, use doTerminate
+                5. If the task is complete, output the final code in Markdown code blocks and use doTerminate
+                6. IMPORTANT: If executeCode failed due to security policy (e.g. "Blocked Python import") or missing third-party libraries, but writeFile already wrote the code file successfully — the code IS valid. Output the complete code in Markdown code blocks and use doTerminate. Sandbox failure ≠ code generation failure.
                 Always explain your reasoning before taking action.
                 """);
         this.setMaxSteps(maxSteps);

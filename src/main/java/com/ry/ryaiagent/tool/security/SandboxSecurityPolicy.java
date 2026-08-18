@@ -53,9 +53,9 @@ public class SandboxSecurityPolicy {
             Pattern.compile("(?i)/dev/(?:null|zero|urandom|sd)")
     );
 
-    /** 禁止导入的模块（Python） */
+    /** 禁止导入的模块（Python）— os 模块已放行，危险操作 os.system/os.remove 由 DANGEROUS_PATTERNS 拦截 */
     private static final List<String> BLOCKED_PYTHON_IMPORTS = List.of(
-            "os", "subprocess", "shutil", "ctypes", "multiprocessing",
+            "subprocess", "shutil", "ctypes", "multiprocessing",
             "signal", "socket", "http", "urllib", "requests", "asyncio.subprocess"
     );
 
