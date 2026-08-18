@@ -109,7 +109,7 @@ onMounted(() => {
         <div class="setting-item">
           <div class="setting-item__info">
             <span class="setting-label">版本</span>
-            <span class="setting-desc">星云 AI v0.1.0</span>
+            <span class="setting-desc">一昂 AI v0.1.0</span>
           </div>
         </div>
         <div class="setting-item">

@@ -35,15 +35,6 @@ const agents = [
     bgColor: 'var(--agent-scholar-bg)',
     cardBg: 'var(--agent-scholar-bg)',
   },
-  {
-    key: 'super-agent',
-    label: '超级智能体',
-    desc: '多步推理、工具调用、复杂任务',
-    icon: '✦',
-    color: 'var(--agent-super)',
-    bgColor: 'var(--agent-super-bg)',
-    cardBg: 'var(--agent-super-bg)',
-  },
 ]
 
 const handleCardClick = (agentKey) => {
@@ -52,8 +43,8 @@ const handleCardClick = (agentKey) => {
 
 const handleQuickSubmit = () => {
   if (!quickInput.value.trim()) return
-  // 默认跳转到超级智能体
-  router.push({ path: '/chat/super-agent', query: { q: quickInput.value.trim() } })
+  // 默认跳转到智能助手
+  router.push({ path: '/chat/smart-assistant', query: { q: quickInput.value.trim() } })
   quickInput.value = ''
 }
 </script>
@@ -233,7 +224,7 @@ const handleQuickSubmit = () => {
 
 .agents-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: var(--space-4);
 }
 
