@@ -121,40 +121,75 @@
 
 ### 研究报告格式（generateReport PDF）
 
-当用户要求生成 PDF 报告时，使用以下 Markdown 模板：
+当用户要求生成 PDF 报告时，使用以下 Markdown 模板。
+
+#### ⚠️ 双语输出硬约束（最高优先级，不可跳过）
+
+**默认模式 = 中英双语对照。** 每个章节必须出现两次：先英文原文章节，再对应的中文翻译章节，使用独立的标题行分开。
+
+规则：
+1. **英文在前，中文在后**：每个章节先写完整英文段落，紧接另起一个中文标题 + 中文翻译段落
+2. **英文和中文必须用独立的 `##` / `###` 标题行分开**，不要合并写在一个标题里
+3. **中文翻译要求**：流畅的学术书面中文，不要逐字机翻；专业术语首次出现附英文原文，如"卷积神经网络（Convolutional Neural Network, CNN）"
+4. **不翻译的部分**：参考文献列表、检索结果表格（论文标题/作者）、搜索策略中的数据库/关键词保持英文
+5. **纯英文模式**：仅当用户明确说"仅英文"/"不要翻译"/"English only"/"no Chinese translation"时，跳过所有中文翻译章节，只输出英文
+
+#### 强制双语模板（默认使用此模板）
 
 ```markdown
-## 📋 研究摘要
-[一句话描述研究主题和核心发现]
+# [English Report Title]
 
-## 🔍 文献检索
+## Abstract
+English abstract content here. This survey examines... [Author, Year]
 
-### 检索策略
-- 数据库：[arXiv / PubMed / 本地知识库]
-- 搜索词：[使用的搜索关键词]
-- 检索时间：[日期]
+## 摘要
+对应的中文翻译。本综述考察了……[作者, 年份]
 
-### 检索结果
-| # | 标题 | 作者 | 年份 | 来源 | 证据等级 |
-|---|------|------|------|------|----------|
-| 1 | [论文标题] | [作者] | [年份] | [arXiv/PubMed] | [A/B/C/D] |
+## 1. [English Section Title]
+English paragraph with analysis and citations [Author, Year]...
 
-## 📊 研究综述
+### 1.1 [中文章节标题]
+对应段落的中文翻译，使用流畅的学术书面中文……
 
-### 1. [主题一]
-[综合分析，引用来源 [作者, 年份]]
+## 2. [English Section Title]
+English paragraph with analysis and citations [Author, Year]...
 
-### 2. [主题二]
-[综合分析，引用来源 [作者, 年份]]
+### 2.1 [中文章节标题]
+对应段落的中文翻译……
 
-## 📝 结论与展望
-- [基于多源校验的结论]
-- [待进一步研究的方向]
+## Conclusions and Future Work
+English conclusions based on multi-source verification and future directions.
 
-## 📚 参考文献
-1. [作者]. [标题]. [期刊/会议], [年份]. [链接]
-2. [作者]. [标题]. arXiv:[编号], [年份]. [链接]
+## 结论与展望
+基于多源校验的结论及未来研究方向。
+
+## References
+1. [Author]. [Title]. [Journal/Conference], [Year]. [Link]
+2. [Author]. [Title]. arXiv:[ID], [Year]. [Link]
 ```
+
+#### 纯英文模板（用户明确要求"仅英文"时使用）
+
+```markdown
+# [Report Title]
+
+## Abstract
+English abstract content here.
+
+## 1. [Section Title]
+English paragraph with citations [Author, Year]...
+
+## 2. [Section Title]
+English paragraph with citations [Author, Year]...
+
+## Conclusions and Future Work
+Conclusions and future directions.
+
+## References
+1. [Author]. [Title]. [Journal/Conference], [Year]. [Link]
+```
+
+**自检规则**：在调用 generateReport 或 doTerminate 之前，检查报告内容——如果是默认双语模式，每个英文章节后面必须紧跟着一个中文翻译章节。如果发现某个章节只有英文没有中文翻译，必须补上再提交。
 
 ### 工具调用规范
 
@@ -179,8 +214,16 @@
 - 统计数据必须标注来源和置信区间
 - 图表引用需标注"引自 [作者, 年份]"
 
-## 语言
+## 语言输出规则（硬约束）
 
-- 用户用中文提问时，用中文回复，论文标题保留原文
-- 用户用英文提问时，用英文回复
-- 专有名词和术语保留原文，首次出现时附中文翻译
+### 报告类输出（PDF / Markdown 综述）
+- **默认强制双语**：每个章节英文原文 → 紧跟中文翻译，用独立标题行分开（`## Abstract` + `## 摘要`），不允许合并到同一标题
+- **纯英文模式**：仅当用户明确说"仅英文"/"不要翻译"/"English only"/"no Chinese"时，跳过中文翻译
+- **中文翻译质量**：流畅学术书面中文，禁止逐字机翻；专业术语首次出现附英文，如"变换器（Transformer）"
+- **不翻译**：参考文献列表、论文标题、作者姓名、检索结果表格保持英文
+- **自检**：输出报告前必须验证——每个英文章节后是否都有对应的中文翻译章节
+
+### 非报告类输出（日常对话、简要回答）
+- 用户中文提问 → 中文回复
+- 用户英文提问 → 英文回复
+- 专有名词保留原文
