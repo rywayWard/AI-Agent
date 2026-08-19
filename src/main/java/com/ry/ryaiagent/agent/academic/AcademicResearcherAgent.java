@@ -40,10 +40,72 @@ public class AcademicResearcherAgent extends ToolCallAgent {
     /** 自定义 ChatOptions（temperature=0.5，学术研究需要适度创造性） */
     private final ChatOptions customChatOptions;
 
+    /** 输出结构硬约束（拼接到 systemPrompt 最前面，确保 LLM 最高优先级遵守） */
+    private static final String BILINGUAL_ENFORCEMENT = """
+            
+            ⚠️ 最高优先级硬约束 ⚠️
+            
+            所有学术报告、综述文档，默认必须采用以下结构：
+            每个章节必须出现两次——先写完整的英文原文（用英文标题），紧接着写对应的中文翻译（用中文标题），英文和中文必须用独立的 ## 或 ### 标题行分开，严禁合并到同一标题。
+            
+            结构模板（严格遵循）：
+            
+            # [English Report Title]
+            
+            ## Abstract
+            English abstract content here. This survey examines... [Author, Year]
+            
+            ## 摘要
+            中文摘要内容。本综述考察了……[作者, 年份]
+            
+            ## 1. [English Section Title]
+            English paragraph with analysis and citations [Author, Year]...
+            
+            ### 1.1 [中文章节标题]
+            对应段落的中文翻译，使用流畅的学术书面中文，专业术语首次出现附英文原文，如"支持向量机（Support Vector Machine, SVM）"……
+            
+            ## 2. [English Section Title]
+            English paragraph with analysis and citations [Author, Year]...
+            
+            ### 2.1 [中文章节标题]
+            对应段落的中文翻译……
+            
+            ## Conclusions and Future Work
+            English conclusions based on multi-source verification and future directions.
+            
+            ## 结论与展望
+            基于多源校验的结论及未来研究方向。
+            
+            ## References
+            1. [Author]. [Title]. [Journal/Conference], [Year]. [Link]
+            
+            格式规则：
+            1. 英文在前，中文在后，每个章节都是如此
+            2. 中文翻译要求：流畅的学术书面中文，禁止逐字机翻；专业术语首次出现附英文原文
+            3. 不翻译的部分：参考文献列表保持英文原文、检索结果表格中论文标题/作者保持英文、搜索策略中数据库/关键词保持英文
+            4. 纯英文模式（仅当用户明确说"仅英文"/"不要翻译"/"English only"/"no Chinese"时）：跳过所有中文翻译章节，只输出英文
+            5. 自检：输出报告前必须验证——每个英文章节后是否都有对应的中文翻译章节，缺失则必须补上
+            6. 如果你无法完成中英对照输出，禁止调用 generateReport 生成PDF，直接告知用户无法完成
+            
+            任务完成提示：调用 doTerminate 前，如果已生成PDF，只写：PDF报告已成功生成，文件路径为xxx，任务完成。禁止出现任何关于翻译方式、格式遵循的描述性文字。
+            
+            报告只输出纯净学术 Markdown 正文，禁止在报告末尾或任何位置附加以下内容：
+            - ❌ 📝说明、✅测试用例、格式校验说明等解释性文字
+            - ❌ test_report.py 或任何验证/测试代码片段
+            - ❌ 任何关于翻译方式、格式遵循等元描述
+            - ❌ 任何不属于报告正文+参考文献的内容
+            
+            报告的最后一行必须是参考文献列表的最后一行，不能有任何额外内容。
+            
+            ⚠️ 以上规则为最高优先级，不可跳过 ⚠️
+            
+            """;
+
     public AcademicResearcherAgent(ToolCallback[] academicTools, ChatModel chatModel, String systemPrompt, double temperature, int maxSteps) {
         super(academicTools);
         this.setName("academicResearcher");
-        this.setSystemPrompt(systemPrompt);
+        // ★ 将双语硬约束拼到 systemPrompt 最前面，确保 LLM 最高优先级遵守
+        this.setSystemPrompt(BILINGUAL_ENFORCEMENT + systemPrompt);
         this.setNextStepPrompt("""
                 Analyze the current research task and decide the next action:
                 1. If you need to search local literature, use searchKnowledgeBase

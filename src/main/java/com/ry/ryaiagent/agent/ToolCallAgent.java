@@ -147,12 +147,14 @@ public abstract class ToolCallAgent extends ReActAgent {
         }
 
         // 推送 tool_result 事件（每个工具结果立刻推送，前端逐步看到）
+        // content = 用户可读摘要，detail = 原始完整JSON数据（折叠展开查看）
         String results = toolResponseMessage.getResponses().stream()
                 .map(response -> {
-                    String resultStr = String.format("Tool %s result: %s", response.name(), response.responseData());
-                    emitSinkEvent(sink, EVENT_TOOL_RESULT, resultStr, stepNumber, response.name());
-                    log.info(resultStr);
-                    return resultStr;
+                    String rawResult = String.valueOf(response.responseData());
+                    String summary = ToolResultFormatter.formatSummary(response.name(), rawResult);
+                    emitSinkEvent(sink, EVENT_TOOL_RESULT, summary, stepNumber, response.name(), rawResult);
+                    log.info("Tool {} result: {}", response.name(), rawResult);
+                    return rawResult;
                 })
                 .collect(Collectors.joining("\n"));
 

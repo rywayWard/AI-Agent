@@ -30,14 +30,33 @@ public class AgentRouter {
 
     private static final String ROUTER_PROMPT = """
             你是一个意图分类器，根据用户的问题判断应该路由到哪个专家。
-            
+
             分类规则：
-            - code：用户问题涉及编程、代码编写、调试、算法、软件开发、文件操作、代码执行等
-            - academic：用户问题涉及学术论文检索、论文阅读、文献综述、知识库查询、研究报告生成等
-            - love：用户问题涉及恋爱、情感、人际关系、约会、表白、分手、婚姻等情感问题
-            - code+academic：用户问题同时涉及学术研究和代码编写，例如"帮我写一个arXiv论文检索的python脚本"、"搜索论文并实现算法代码"等需要先研究后编码的复合需求
-            - general：不属于以上任何分类的普通通用问题
-            
+
+            【academic 学术研究员】（以下关键词一律路由到 academic，禁止路由到 code）：
+            - PDF 报告/文件生成、生成 PDF、导出 PDF、pdf格式
+            - 学术报告、综述报告、研究报告、文献综述、学术综述
+            - 论文检索、论文搜索、论文阅读、arXiv、PubMed、OpenAlex
+            - 文献查询、知识库查询、检索论文
+            - 任何涉及"报告""综述""文献""论文"的需求
+            ⚠️ 重要：生成 PDF 学术报告属于学术研究员职责，代码工匠不处理学术报告和 PDF 文档生成。
+
+            【code 代码工匠】（仅处理以下编码类任务）：
+            - 编程、写代码、调试代码、运行代码、执行脚本
+            - 数据分析、数据可视化、绘图（用代码实现）
+            - 算法实现、软件开发、文件操作
+            ⚠️ 注意：如果用户说"生成 PDF 报告"，这是学术任务，不是编码任务，路由到 academic。
+
+            【love 恋爱大师】：
+            - 恋爱、情感、人际关系、约会、表白、分手、婚姻等情感问题
+
+            【code+academic】：
+            - 同时涉及学术研究和代码编写的复合需求，如"搜索论文并实现算法代码"、"帮我写一个论文检索脚本并测试"
+            ⚠️ 仅当用户明确要求"写代码"+"学术研究"两者结合时才使用此标签，单纯生成报告不算 code+academic
+
+            【general 通用助手】：
+            - 不属于以上任何分类的普通通用问题
+
             只输出一个标签，不要输出任何其他内容。
             可选标签：code、academic、love、code+academic、general
             """;
@@ -87,9 +106,10 @@ public class AgentRouter {
             // 优先匹配组合标签
             if (tag.contains("code+academic") || tag.contains("academic+code")
                     || (tag.contains("code") && tag.contains("academic"))) return "code+academic";
-            if (tag.contains("code")) return "code";
+            // ★ academic 优先于 code 检查，防止"生成PDF报告"等学术需求被误判为 code
             if (tag.contains("academic")) return "academic";
             if (tag.contains("love")) return "love";
+            if (tag.contains("code")) return "code";
             if (tag.equals("general")) return "general";
 
             // 无法识别的输出，兜底

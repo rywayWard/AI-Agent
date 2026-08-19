@@ -446,11 +446,15 @@ const handleAgentEvent = (event, aiMsg) => {
     case 'tool_result':
       {
         const toolInfo = getToolInfo(event.toolName)
-        const rawContent = event.content  // 原始 JSON（后端下发）
-        const formatted = formatToolResult(rawContent)
+        // 后端新格式：content=用户可读摘要，detail=原始完整JSON
+        // 向下兼容：如果没有detail，content就是原始数据
+        const summary = event.content || ''
+        const detail = event.detail || null  // 原始JSON（可选）
+        const rawContent = detail || summary  // 优先用detail作为原始数据，否则用content
+        const formatted = detail ? summary : formatToolResult(summary)  // 有detail时content已是摘要
 
-        // 调试日志：打印 toolName 和原始 result
-        console.log('[ToolResult] toolName:', event.toolName, '| raw:', rawContent?.substring(0, 200))
+        // 调试日志
+        console.log('[ToolResult] toolName:', event.toolName, '| summary:', summary?.substring(0, 100), '| hasDetail:', !!detail)
 
         const results = aiMsg.toolResults || []
         const rawResults = aiMsg._rawToolResults || []
@@ -485,7 +489,8 @@ const handleAgentEvent = (event, aiMsg) => {
         // 推送 tool_result 到 thinkingSteps（仅前端展示，不落库）
         aiMsg.thinkingSteps.push({
           type: 'tool_result',
-          content: rawContent,
+          content: summary,     // 用户可读摘要
+          detail: detail,       // 原始JSON（可选，折叠展示）
           toolName: event.toolName,
           toolLabel: toolInfo.label,
           toolIcon: toolInfo.icon,

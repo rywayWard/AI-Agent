@@ -104,7 +104,13 @@ const safeJsonParse = (str) => {
 }
 
 // 从 tool_result content 提取摘要（容错版）
-const extractResultSummary = (content, toolName) => {
+// 优先使用后端下发的摘要（step.content），降级时从原始JSON解析
+const extractResultSummary = (content, toolName, detail) => {
+  // 新格式：后端已生成摘要，content 就是中文摘要，detail 是原始JSON
+  if (detail) {
+    return content || ''
+  }
+  // 旧格式降级：content 是原始JSON，需要前端解析
   if (!content) return ''
 
   // 尝试匹配 "Tool xxx result: {json}" 格式
@@ -168,7 +174,55 @@ const extractResultSummary = (content, toolName) => {
 }
 
 // 获取 tool_result 的详细内容（用于折叠展示）
-const extractResultDetail = (content, toolName) => {
+// 优先使用后端下发的 detail 字段，降级时从 content 解析
+const extractResultDetail = (content, toolName, detail) => {
+  // 新格式：后端提供了 detail 原始JSON
+  if (detail) {
+    // 尝试解析 detail 为友好展示
+    const parsed = safeJsonParse(detail)
+    if (!parsed) {
+      return [{ label: '原始数据', content: detail }]
+    }
+
+    // 代码执行结果：展示 stdout/stderr
+    if (toolName === 'executeCode') {
+      const parts = []
+      if (parsed.stdout && parsed.stdout.trim()) {
+        parts.push({ label: '输出', content: parsed.stdout.trim(), lang: '' })
+      }
+      if (parsed.stderr && parsed.stderr.trim()) {
+        parts.push({ label: '错误', content: parsed.stderr.trim(), lang: '' })
+      }
+      return parts.length > 0 ? parts : null
+    }
+
+    // 论文搜索结果：展示论文标题列表
+    if (toolName === 'searchPapers' && parsed.results && parsed.results.length > 0) {
+      const papers = parsed.results.slice(0, 5).map((r, i) => {
+        const title = r.title || r.name || '未知标题'
+        const authors = r.authors ? ` (${Array.isArray(r.authors) ? r.authors.slice(0, 2).join(', ') : r.authors})` : ''
+        return `${i + 1}. ${title}${authors}`
+      })
+      if (parsed.results.length > 5) {
+        papers.push(`... 共 ${parsed.results.length} 篇`)
+      }
+      return [{ label: '论文列表', content: papers.join('\n'), lang: '' }]
+    }
+
+    // 知识库检索结果：展示标题列表
+    if (toolName === 'searchKnowledgeBase' && parsed.results && parsed.results.length > 0) {
+      const items = parsed.results.slice(0, 5).map((r, i) => {
+        const title = r.title || r.fileName || '未知文献'
+        return `${i + 1}. ${title}`
+      })
+      return [{ label: '文献列表', content: items.join('\n'), lang: '' }]
+    }
+
+    // 其他工具：展示格式化 JSON
+    return [{ label: '原始数据', content: JSON.stringify(parsed, null, 2) }]
+  }
+
+  // 旧格式降级：从 content 解析
   if (!content) return null
 
   const match = content.match(/Tool\s+\w+\s+result:\s*(\{[\s\S]*\})/)
@@ -522,12 +576,12 @@ onMounted(() => scrollToBottom())
                     <div class="thinking-step__line thinking-step__line--tool-result">
                       <span class="thinking-step__icon">{{ step.toolIcon || '📋' }}</span>
                       <span class="thinking-step__label thinking-step__label--tool-result">
-                        {{ extractResultSummary(step.content, step.toolName) }}
+                        {{ extractResultSummary(step.content, step.toolName, step.detail) }}
                       </span>
                       <span v-if="step.elapsed" class="thinking-step__time">{{ step.elapsed }}s</span>
                       <!-- 可折叠详情按钮 -->
                       <button
-                        v-if="extractResultDetail(step.content, step.toolName)"
+                        v-if="extractResultDetail(step.content, step.toolName, step.detail)"
                         class="thinking-step__detail-toggle"
                         @click.stop="togglePanel('detail-' + idx)"
                       >
@@ -536,10 +590,10 @@ onMounted(() => scrollToBottom())
                     </div>
                     <!-- 可折叠详情区域 -->
                     <div
-                      v-if="extractResultDetail(step.content, step.toolName) && !isPanelCollapsed('detail-' + idx)"
+                      v-if="extractResultDetail(step.content, step.toolName, step.detail) && !isPanelCollapsed('detail-' + idx)"
                       class="thinking-step__detail"
                     >
-                      <template v-for="(part, pi) in extractResultDetail(step.content, step.toolName)" :key="pi">
+                      <template v-for="(part, pi) in extractResultDetail(step.content, step.toolName, step.detail)" :key="pi">
                         <div class="thinking-step__detail-label">{{ part.label }}</div>
                         <pre class="thinking-step__detail-code">{{ part.content }}</pre>
                       </template>

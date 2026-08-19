@@ -94,12 +94,30 @@ public abstract class BaseAgent {
      * @return JSON 字符串
      */
     protected String jsonEvent(String type, String content, int step, String toolName) {
+        return jsonEvent(type, content, step, toolName, null);
+    }
+
+    /**
+     * 构建 SSE 事件 JSON 字符串（带 toolName + detail，用于 tool_result）
+     * content = 用户可读摘要，detail = 原始完整JSON数据（折叠展开查看）
+     *
+     * @param type     事件类型
+     * @param content  用户可读摘要
+     * @param step     当前步骤
+     * @param toolName 工具名称
+     * @param detail   原始完整数据（可选，仅 tool_result 使用）
+     * @return JSON 字符串
+     */
+    protected String jsonEvent(String type, String content, int step, String toolName, String detail) {
         String timestamp = LocalDateTime.now().format(FORMATTER);
         StringBuilder sb = new StringBuilder(64 + (content != null ? content.length() : 0));
         sb.append("{\"type\":\"").append(type).append("\",\"content\":\"").append(escapeJson(content))
                 .append("\",\"step\":").append(step).append(",\"timestamp\":\"").append(timestamp).append("\"");
         if (toolName != null && !toolName.isEmpty()) {
             sb.append(",\"toolName\":\"").append(escapeJson(toolName)).append("\"");
+        }
+        if (detail != null && !detail.isEmpty()) {
+            sb.append(",\"detail\":\"").append(escapeJson(detail)).append("\"");
         }
         sb.append("}");
         return sb.toString();
@@ -139,6 +157,20 @@ public abstract class BaseAgent {
      */
     protected void emitSinkEvent(FluxSink<String> sink, String type, String content, int step, String toolName) {
         sink.next(jsonEvent(type, content, step, toolName));
+    }
+
+    /**
+     * 向 FluxSink 推送事件（带 toolName + detail，用于 tool_result）
+     *
+     * @param sink     FluxSink
+     * @param type     事件类型
+     * @param content  用户可读摘要
+     * @param step     当前步骤
+     * @param toolName 工具名称
+     * @param detail   原始完整数据
+     */
+    protected void emitSinkEvent(FluxSink<String> sink, String type, String content, int step, String toolName, String detail) {
+        sink.next(jsonEvent(type, content, step, toolName, detail));
     }
 
     // ────────────────────── JSON 转义 ──────────────────────
