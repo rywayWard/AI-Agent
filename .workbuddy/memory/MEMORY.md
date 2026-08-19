@@ -58,13 +58,13 @@
   - 核心改动：mcp-servers.json 只配 amap-maps；application.yml 删除 brave-search 配置；BraveSearchRateLimitInterceptor 删除；YuManusAgent 重构为 per-request + 加载 amap 工具；AgentOrchestrator 加 buildYuManusTools + isAmapTool 三段过滤
 - **第五版 (v5)**：git tag `v5`，commit `4889a79`，学术搜索 + Prompt 修复
   - 核心改动：Semantic Scholar→OpenAlex 替换（QQ 邮箱可访问、无需 Key）；arXiv HTTPS 跳转修复（`setMaxRedirectCount(3)`）；OpenAlex 过滤字段 `search→default.search` 修复；学术研究员 prompt 加"不要宣布而不执行"自检规则
-- **第六版 (v6)**：多 Agent 协作前端断连 bug 修复
-  - 核心改动：AgentOrchestrator 学术研究员阶段 `.filter()` 过滤 `type:done` 中间事件，避免前端 ChatView.vue 第一个 done 就断连；buildAcademicPrompt 从"强输出 JSON"改为"输出自然语言 Markdown 研究报告"；加重"禁止预告、必须直接输出报告内容"约束
+- **第七版 (v7)**：多人环境安全加固
+  - 核心改动：agent_session 新增 user_id；WorkspaceConfig 统一管理路径；文件工具按 userId 隔离；安全校验防跨用户越权；定时清理 .sandbox/reports 过期文件；userId 默认 fallback 为 "default"
 
 ## 部署上线注意事项（老板要求：每次部署前必须提醒）
-1. **RDS 隔离**：本地和云服务器共用同一 RDS → 无用户隔离，别人能看到你的会话。部署线上必须换全新 RDS 实例，隔离本机测试数据。后续需加 user_id 做多用户隔离。
-2. **文件路径硬编码**：严禁写死 Windows `D:\` 路径，工作目录必须通过 yml 配置。PDF 导出文件存云服务器磁盘目录，不存数据库；网页下载是后端读取磁盘文件流式下发给浏览器。
-3. **用户数据隔离**：当前 agent_session 表无 user_id 字段，无用户隔离。上线前必须解决。
+1. **RDS 隔离**：本地和云服务器共用同一 RDS → 必须换全新 RDS 实例隔离测试数据。
+2. **文件路径**：工作目录统一由 `app.workspace.base-path` 配置，禁止硬编码。PDF 导出存云服务器磁盘。
+3. **用户数据隔离（v7 已实现）**：agent_session 有 user_id 字段，文件工具按 userId 隔离目录，默认 fallback 为 "default"。
 
 ## 学术搜索工具（PaperSearchTool）
 - **arXiv**：必须用 HTTPS（`https://export.arxiv.org/api/query`），HTTP 会 301 重定向，Hutool 需手动启用重定向
