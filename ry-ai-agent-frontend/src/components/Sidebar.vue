@@ -266,7 +266,7 @@ defineExpose({ loadSessions })
     <!-- 品牌区 -->
     <div class="sidebar__brand" @click="navigateTo('/')">
       <span class="sidebar__logo">✦</span>
-      <span v-if="!collapsed" class="sidebar__title">一昂 AI</span>
+      <span v-if="!collapsed" class="sidebar__title">豆角 AI</span>
       <button
         class="sidebar__toggle"
         :title="collapsed ? '展开侧边栏' : '收起侧边栏'"
