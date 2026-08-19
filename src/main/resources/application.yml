@@ -69,9 +69,15 @@ app:
     default-max-steps: 10
     sse-timeout: 300000
 
+  # Workspace 统一配置（多用户隔离）
+  workspace:
+    base-path: ${user.dir}/workspace
+    file-retention-days: 7
+    enable-scheduled-clean: true
+
   # 代码工匠 Agent
   code-craftsman:
-    workspace-dir: ${user.dir}/workspace/code-craftsman
+    workspace-dir: ${app.workspace.base-path}/code-craftsman
     model: qwen-plus
     temperature: 0.3
     max-steps: 10
@@ -94,7 +100,7 @@ app:
 
   # 学术研究员 Agent
   academic-researcher:
-    workspace-dir: ${user.dir}/workspace/academic-researcher
+    workspace-dir: ${app.workspace.base-path}/academic-researcher
     model: qwen-plus
     temperature: 0.5
     max-steps: 15

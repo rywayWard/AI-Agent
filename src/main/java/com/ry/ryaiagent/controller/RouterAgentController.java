@@ -7,6 +7,7 @@ import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
 import com.ry.ryaiagent.agent.router.AgentOrchestrator;
 import com.ry.ryaiagent.agent.router.AgentRouter;
 import com.ry.ryaiagent.app.LoveApp;
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.service.SessionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -49,10 +50,6 @@ public class RouterAgentController {
 
     @Resource
     private CodeCraftsmanConfig codeCraftsmanConfig;
-
-    @Qualifier("codeCraftsmanTools")
-    @Resource
-    private ToolCallback[] codeCraftsmanTools;
 
     @Qualifier("codeCraftsmanSystemPrompt")
     @Resource
@@ -185,8 +182,12 @@ public class RouterAgentController {
      * 路由到代码工匠
      */
     private Flux<ServerSentEvent<String>> routeToCodeCraftsman(String message, String sessionId) {
+        // 从 session 获取 userId，动态创建用户专属工具集
+        String userId = resolveUserId(sessionId);
+        ToolCallback[] userTools = codeCraftsmanConfig.createUserTools(userId);
+
         CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
-                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+                userTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
         // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
@@ -403,6 +404,22 @@ public class RouterAgentController {
             log.info("Router: Loaded {} history messages for session: {}", loaded, sessionId);
         } catch (Exception e) {
             log.warn("Router: Failed to load history messages for session {}: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /**
+     * 从 sessionId 解析 userId
+     */
+    private String resolveUserId(String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) {
+            return WorkspaceConfig.DEFAULT_USER_ID;
+        }
+        try {
+            String userId = sessionService.getUserIdBySessionId(sessionId);
+            return (userId != null && !userId.isBlank()) ? userId : WorkspaceConfig.DEFAULT_USER_ID;
+        } catch (Exception e) {
+            log.warn("Failed to resolve userId for session {}: {}", sessionId, e.getMessage());
+            return WorkspaceConfig.DEFAULT_USER_ID;
         }
     }
 }

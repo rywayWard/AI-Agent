@@ -1,6 +1,7 @@
 package com.ry.ryaiagent.tool.research;
 
 import cn.hutool.json.JSONUtil;
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -16,9 +17,10 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * 学术综述报告生成工具
+ * 学术综述报告生成工具（多用户隔离版）
  * 将 Markdown 格式的研究内容生成为结构化 PDF 综述报告
  * 使用 iText 生成 PDF，支持中文渲染（Noto Sans SC 字体）
+ * 路径模板：{base-path}/{userId}/academic-researcher/reports/...
  */
 @Slf4j
 public class ReportGeneratorTool {
@@ -26,10 +28,33 @@ public class ReportGeneratorTool {
     private static final DateTimeFormatter FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final DateTimeFormatter FILE_FORMATTER = DateTimeFormatter.ofPattern("yyyyMMdd_HHmmss");
 
-    private final String workspaceDir;
+    private static final String AGENT_TYPE = "academic-researcher";
 
+    private final String userId;
+    private final WorkspaceConfig workspaceConfig;
+
+    /** 兼容旧版 */
+    private final String legacyWorkspaceDir;
+
+    /** 兼容旧版构造 */
     public ReportGeneratorTool(String workspaceDir) {
-        this.workspaceDir = Paths.get(workspaceDir).toAbsolutePath().normalize().toString();
+        this.legacyWorkspaceDir = Paths.get(workspaceDir).toAbsolutePath().normalize().toString();
+        this.workspaceConfig = null;
+        this.userId = WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    /** 多用户隔离版构造 */
+    public ReportGeneratorTool(String userId, WorkspaceConfig workspaceConfig) {
+        this.legacyWorkspaceDir = null;
+        this.workspaceConfig = workspaceConfig;
+        this.userId = (userId != null && !userId.isBlank()) ? userId : WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    private String getWorkspaceDir() {
+        if (workspaceConfig != null) {
+            return workspaceConfig.getUserWorkspacePath(userId, AGENT_TYPE);
+        }
+        return legacyWorkspaceDir;
     }
 
     @Tool(description = "Generate a structured academic survey report in PDF or Markdown format. "
@@ -45,7 +70,7 @@ public class ReportGeneratorTool {
         String outputFormat = (format != null && !format.isEmpty()) ? format.toLowerCase() : "pdf";
         String templateType = (template != null && !template.isEmpty()) ? template.toLowerCase() : "academic";
 
-        log.info("Generating report: title='{}', format='{}', template='{}'", title, outputFormat, templateType);
+        log.info("Generating report: userId={}, title='{}', format='{}', template='{}'", userId, title, outputFormat, templateType);
 
         // 1. 确定输出路径
         String fileName;
@@ -63,9 +88,18 @@ public class ReportGeneratorTool {
             return buildResult(false, securityError, null, 0, 0);
         }
 
-        Path absolutePath = resolveAndValidate(fileName);
+        String workspaceDir = getWorkspaceDir();
+        Path absolutePath = resolveAndValidate(fileName, workspaceDir);
         if (absolutePath == null) {
             return buildResult(false, "Path traversal detected", null, 0, 0);
+        }
+
+        // 3. 多用户安全校验
+        if (workspaceConfig != null) {
+            String accessError = workspaceConfig.validatePathBelongsToUser(absolutePath.toString(), userId, AGENT_TYPE);
+            if (accessError != null) {
+                return buildResult(false, accessError, null, 0, 0);
+            }
         }
 
         try {
@@ -300,7 +334,7 @@ public class ReportGeneratorTool {
     /**
      * 解析并验证路径
      */
-    private Path resolveAndValidate(String filePath) {
+    private Path resolveAndValidate(String filePath, String workspaceDir) {
         try {
             Path resolved = Paths.get(workspaceDir, filePath).toAbsolutePath().normalize();
             if (!resolved.startsWith(workspaceDir)) {

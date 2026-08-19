@@ -76,13 +76,17 @@ public class SessionController {
             @RequestBody Map<String, String> body) {
         String agentType = body.get("agentType");
         String title = body.getOrDefault("title", "新对话");
-        log.info("Create session: agentType={}, title={}", agentType, title);
+        String userId = body.get("userId");
+        log.info("Create session: agentType={}, title={}, userId={}", agentType, title, userId);
 
-        String sessionId = sessionService.createSession(agentType, title);
+        String sessionId = sessionService.createSession(agentType, title, userId);
         Map<String, Object> result = new HashMap<>();
         result.put("sessionId", sessionId);
         result.put("agentType", agentType);
         result.put("title", title);
+        if (userId != null && !userId.isBlank()) {
+            result.put("userId", userId);
+        }
         return ResponseEntity.ok(result);
     }
 

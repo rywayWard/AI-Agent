@@ -1,6 +1,7 @@
 package com.ry.ryaiagent.tool.research;
 
 import cn.hutool.json.JSONUtil;
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -19,14 +20,21 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * PDF 论文解析工具
+ * PDF 论文解析工具（多用户隔离版）
  * 使用 Apache PDFBox 提取结构化内容：标题、作者、摘要、章节、表格、参考文献
- * 仅允许读取学术工作目录下的 PDF 文件
+ * 仅允许读取当前用户学术工作目录下的 PDF 文件
+ * 路径模板：{base-path}/{userId}/academic-researcher/papers/...
  */
 @Slf4j
 public class PDFParseTool {
 
-    private final String workspaceDir;
+    private static final String AGENT_TYPE = "academic-researcher";
+
+    private final String userId;
+    private final WorkspaceConfig workspaceConfig;
+
+    /** 兼容旧版 */
+    private final String legacyWorkspaceDir;
 
     /** 章节标题正则（匹配常见学术论文章节标题） */
     private static final Pattern SECTION_PATTERN = Pattern.compile(
@@ -42,8 +50,25 @@ public class PDFParseTool {
             Pattern.MULTILINE
     );
 
+    /** 兼容旧版构造 */
     public PDFParseTool(String workspaceDir) {
-        this.workspaceDir = Paths.get(workspaceDir).toAbsolutePath().normalize().toString();
+        this.legacyWorkspaceDir = Paths.get(workspaceDir).toAbsolutePath().normalize().toString();
+        this.workspaceConfig = null;
+        this.userId = WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    /** 多用户隔离版构造 */
+    public PDFParseTool(String userId, WorkspaceConfig workspaceConfig) {
+        this.legacyWorkspaceDir = null;
+        this.workspaceConfig = workspaceConfig;
+        this.userId = (userId != null && !userId.isBlank()) ? userId : WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    private String getWorkspaceDir() {
+        if (workspaceConfig != null) {
+            return workspaceConfig.getUserWorkspacePath(userId, AGENT_TYPE);
+        }
+        return legacyWorkspaceDir;
     }
 
     @Tool(description = "Parse a PDF academic paper and extract structured content. "
@@ -58,7 +83,7 @@ public class PDFParseTool {
         boolean doExtractImages = extractImages != null && extractImages;
         boolean doExtractTables = extractTables == null || extractTables;
 
-        log.info("Parsing PDF: {}, extractImages={}, extractTables={}", filePath, doExtractImages, doExtractTables);
+        log.info("Parsing PDF: userId={}, path={}, extractImages={}, extractTables={}", userId, filePath, doExtractImages, doExtractTables);
 
         // 1. 安全校验
         String securityError = validatePath(filePath);
@@ -66,10 +91,19 @@ public class PDFParseTool {
             return buildResult(false, securityError, null);
         }
 
-        // 2. 解析路径
-        Path absolutePath = resolveAndValidate(filePath);
+        // 2. 解析路径 + 用户隔离校验
+        String workspaceDir = getWorkspaceDir();
+        Path absolutePath = resolveAndValidate(filePath, workspaceDir);
         if (absolutePath == null) {
             return buildResult(false, "Path traversal detected or file not found", null);
+        }
+
+        // 3. 多用户安全校验
+        if (workspaceConfig != null) {
+            String accessError = workspaceConfig.validatePathBelongsToUser(absolutePath.toString(), userId, AGENT_TYPE);
+            if (accessError != null) {
+                return buildResult(false, accessError, null);
+            }
         }
 
         File pdfFile = absolutePath.toFile();
@@ -360,7 +394,7 @@ public class PDFParseTool {
     /**
      * 解析并验证路径
      */
-    private Path resolveAndValidate(String filePath) {
+    private Path resolveAndValidate(String filePath, String workspaceDir) {
         try {
             Path resolved = Paths.get(workspaceDir, filePath).toAbsolutePath().normalize();
             if (!resolved.startsWith(workspaceDir)) {

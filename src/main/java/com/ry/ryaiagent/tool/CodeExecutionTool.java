@@ -1,6 +1,7 @@
 package com.ry.ryaiagent.tool;
 
 import cn.hutool.json.JSONUtil;
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.tool.security.SandboxSecurityPolicy;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
@@ -18,28 +19,26 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 代码沙箱执行工具（安全加固版）
- * 主方案：Docker 容器隔离执行（全量安全参数）
- * 降级方案：ProcessBuilder 本地执行（启用安全策略拦截）
- *
- * 安全加固：
- * 1. 代码静态检查（SandboxSecurityPolicy.validate）拦截高危关键字
- * 2. Docker 全量安全参数（--cap-drop=ALL / --read-only / --pids-limit / --ulimit）
- * 3. 超时强制终止 + 进程资源回收
- * 4. 输出截断（防止内存耗尽）
+ * 代码沙箱执行工具（多用户隔离版）
+ * 临时文件写入 {base-path}/{userId}/code-craftsman/.sandbox/ 目录
+ * 安全加固 + 多用户隔离校验
  */
 @Slf4j
 public class CodeExecutionTool {
 
-    /** 最大输出长度 64KB（防止内存耗尽） */
+    /** Agent 类型 */
+    private static final String AGENT_TYPE = "code-craftsman";
+
+    /** 最大输出长度 64KB */
     private static final int MAX_OUTPUT_LENGTH = 64 * 1024;
 
     private final boolean dockerEnabled;
     private final String dockerImage;
     private final int timeoutSeconds;
-    private final String workspaceDir;
+    private final String userId;
+    private final WorkspaceConfig workspaceConfig;
 
-    /** 语言 → 文件扩展名 */
+    /** 语言 -> 文件扩展名 */
     private static final Map<String, String> LANGUAGE_EXTENSIONS = new HashMap<>();
 
     static {
@@ -53,11 +52,34 @@ public class CodeExecutionTool {
         LANGUAGE_EXTENSIONS.put("cpp", ".cpp");
     }
 
+    /**
+     * 兼容旧版构造
+     */
     public CodeExecutionTool(boolean dockerEnabled, String dockerImage, int timeoutSeconds, String workspaceDir) {
         this.dockerEnabled = dockerEnabled;
         this.dockerImage = dockerImage;
         this.timeoutSeconds = timeoutSeconds;
-        this.workspaceDir = workspaceDir;
+        this.workspaceConfig = null;
+        this.userId = WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    /**
+     * 多用户隔离版构造
+     */
+    public CodeExecutionTool(boolean dockerEnabled, String dockerImage, int timeoutSeconds,
+                             String userId, WorkspaceConfig workspaceConfig) {
+        this.dockerEnabled = dockerEnabled;
+        this.dockerImage = dockerImage;
+        this.timeoutSeconds = timeoutSeconds;
+        this.workspaceConfig = workspaceConfig;
+        this.userId = (userId != null && !userId.isBlank()) ? userId : WorkspaceConfig.DEFAULT_USER_ID;
+    }
+
+    private String getWorkspaceDir() {
+        if (workspaceConfig != null) {
+            return workspaceConfig.getUserWorkspacePath(userId, AGENT_TYPE);
+        }
+        return Path.of(System.getProperty("user.dir"), "workspace", AGENT_TYPE).toAbsolutePath().normalize().toString();
     }
 
     @Tool(description = "Execute code in a sandboxed environment. " +
@@ -70,7 +92,7 @@ public class CodeExecutionTool {
             @ToolParam(description = "Complete source code to execute") String code,
             @ToolParam(description = "Standard input for the program (optional)", required = false) String stdin
     ) {
-        log.info("Executing {} code, length: {} chars", language, code != null ? code.length() : 0);
+        log.info("Executing {} code for userId={}, length: {} chars", language, userId, code != null ? code.length() : 0);
 
         // 0. 安全校验（代码静态分析）
         String securityError = SandboxSecurityPolicy.validate(language, code);
@@ -79,15 +101,25 @@ public class CodeExecutionTool {
             return buildResult("", "Security policy violation: " + securityError, -1, 0, false);
         }
 
-        // 1. 写入临时文件
+        // 1. 写入临时文件到用户隔离目录
         String ext = LANGUAGE_EXTENSIONS.getOrDefault(language.toLowerCase(), ".txt");
         String fileName = "sandbox_" + System.currentTimeMillis() + ext;
         Path tempFile;
 
         try {
+            String workspaceDir = getWorkspaceDir();
             Path sandboxDir = Path.of(workspaceDir, ".sandbox");
             Files.createDirectories(sandboxDir);
             tempFile = sandboxDir.resolve(fileName);
+
+            // 多用户安全校验
+            if (workspaceConfig != null) {
+                String accessError = workspaceConfig.validatePathBelongsToUser(tempFile.toString(), userId, AGENT_TYPE);
+                if (accessError != null) {
+                    return buildResult("", accessError, -1, 0, false);
+                }
+            }
+
             Files.writeString(tempFile, code, StandardCharsets.UTF_8);
         } catch (Exception e) {
             return buildResult("", "Failed to write temp file: " + e.getMessage(), -1, 0, false);
@@ -102,26 +134,19 @@ public class CodeExecutionTool {
         }
     }
 
-    /**
-     * Docker 沙箱执行（全量安全参数）
-     */
     private String executeWithDocker(Path tempFile, String language, String stdin) {
         String containerPath = "/workspace/" + tempFile.getFileName();
         String command = buildDockerCommand(language, containerPath);
 
-        // 构建 docker run 命令（含全量安全参数）
         List<String> cmd = new ArrayList<>();
         cmd.add("docker");
         cmd.add("run");
         cmd.add("--rm");
-        // 全量安全参数（来自 SandboxSecurityPolicy）
         for (String arg : SandboxSecurityPolicy.getDockerSecurityArgs()) {
             cmd.add(arg);
         }
-        // 挂载代码文件（只读）
         cmd.add("-v");
         cmd.add(tempFile.getParent().toAbsolutePath() + ":/workspace:ro");
-        // 镜像和执行命令
         cmd.add(dockerImage);
         cmd.add("sh");
         cmd.add("-c");
@@ -133,16 +158,11 @@ public class CodeExecutionTool {
         return executeProcess(pb, stdin);
     }
 
-    /**
-     * ProcessBuilder 本地执行（降级方案，安全策略已在前置校验中生效）
-     */
     private String executeWithProcessBuilder(Path tempFile, String language, String stdin) {
         try {
             String[] command = buildLocalCommand(language, tempFile.toAbsolutePath().toString());
             ProcessBuilder pb = new ProcessBuilder(command);
             pb.redirectErrorStream(true);
-            // Windows 默认 Python 用 cp936(GBK) 读源码 + 写 stdout，导致中文 / Unicode 乱码
-            // 强制 UTF-8 模式：源码按 UTF-8 解析，stdout/stderr 按 UTF-8 输出
             applyUtf8Environment(pb, language);
             return executeProcess(pb, stdin);
         } catch (Exception e) {
@@ -150,32 +170,20 @@ public class CodeExecutionTool {
         }
     }
 
-    /**
-     * 给 Python / Node 子进程强制 UTF-8 环境，避免 Windows cp936 编码乱码
-     */
     private void applyUtf8Environment(ProcessBuilder pb, String language) {
         String lang = language == null ? "" : language.toLowerCase();
         if ("python".equals(lang)) {
-            // PYTHONUTF8=1 (Python 3.7+) 强制 UTF-8 模式：源码按 UTF-8 解析、I/O 按 UTF-8 编码
             pb.environment().put("PYTHONUTF8", "1");
             pb.environment().put("PYTHONIOENCODING", "utf-8");
-            // 兜底环境变量，部分 Windows Python 发行版识别 LC_ALL
             pb.environment().put("LC_ALL", "C.UTF-8");
         } else if ("javascript".equals(lang) || "typescript".equals(lang)) {
-            // Node.js 在 Windows 上默认按系统代码页输出，强制 UTF-8
             pb.environment().put("NODE_OPTIONS", "--no-warnings");
             pb.environment().put("FORCE_COLOR", "0");
-            // Node 18+ 支持此环境变量；旧版本忽略
             pb.environment().put("NODE_NO_WARNINGS", "1");
         }
-        // 通用兜底：设置 JVM 端的 stdout 编码（影响 ProcessBuilder 输出读取）
         pb.environment().put("PYTHONUNBUFFERED", "1");
     }
 
-    /**
-     * 执行进程并收集输出
-     * 使用独立线程读取输出，确保超时能正确触发
-     */
     private String executeProcess(ProcessBuilder pb, String stdin) {
         long startTime = System.currentTimeMillis();
         StringBuilder output = new StringBuilder();
@@ -183,14 +191,12 @@ public class CodeExecutionTool {
         try {
             Process process = pb.start();
 
-            // 写入 stdin
             if (stdin != null && !stdin.isEmpty()) {
                 process.getOutputStream().write(stdin.getBytes(StandardCharsets.UTF_8));
                 process.getOutputStream().flush();
                 process.getOutputStream().close();
             }
 
-            // 使用独立线程读取输出，避免 readLine() 阻塞导致超时失效
             Thread readerThread = new Thread(() -> {
                 try (BufferedReader reader = new BufferedReader(
                         new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
@@ -198,7 +204,6 @@ public class CodeExecutionTool {
                     while ((line = reader.readLine()) != null) {
                         synchronized (output) {
                             output.append(line).append("\n");
-                            // 输出截断保护
                             if (output.length() > MAX_OUTPUT_LENGTH) {
                                 output.append("\n[Output truncated at ").append(MAX_OUTPUT_LENGTH).append(" bytes]");
                                 break;
@@ -212,20 +217,16 @@ public class CodeExecutionTool {
             readerThread.setDaemon(true);
             readerThread.start();
 
-            // 等待进程完成（带超时）— 此时主线程不会被 readLine 阻塞
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
             long executionTime = System.currentTimeMillis() - startTime;
 
             if (!finished) {
                 process.destroyForcibly();
-                // 等待 reader 线程结束
                 readerThread.join(2000);
-                // 确保进程被回收
                 process.waitFor(2, TimeUnit.SECONDS);
                 return buildResult(output.toString(), "Execution timed out after " + timeoutSeconds + "s", -1, executionTime, true);
             }
 
-            // 等待 reader 线程完成读取
             readerThread.join(3000);
 
             int exitCode = process.exitValue();
@@ -237,9 +238,6 @@ public class CodeExecutionTool {
         }
     }
 
-    /**
-     * 构建 Docker 内执行命令
-     */
     private String buildDockerCommand(String language, String containerPath) {
         return switch (language.toLowerCase()) {
             case "python" -> "python3 " + containerPath;
@@ -254,9 +252,6 @@ public class CodeExecutionTool {
         };
     }
 
-    /**
-     * 构建本地执行命令
-     */
     private String[] buildLocalCommand(String language, String filePath) {
         return switch (language.toLowerCase()) {
             case "python" -> new String[]{"python", filePath};
@@ -267,9 +262,6 @@ public class CodeExecutionTool {
         };
     }
 
-    /**
-     * 检测 Docker 是否可用
-     */
     private boolean isDockerAvailable() {
         try {
             Process process = new ProcessBuilder("docker", "info").start();
@@ -281,9 +273,6 @@ public class CodeExecutionTool {
         }
     }
 
-    /**
-     * 构建执行结果 JSON
-     */
     private String buildResult(String stdout, String stderr, int exitCode, long executionTime, boolean timedOut) {
         Map<String, Object> result = new HashMap<>();
         result.put("stdout", stdout);

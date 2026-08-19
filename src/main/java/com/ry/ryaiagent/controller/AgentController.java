@@ -10,6 +10,7 @@ import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
 import com.ry.ryaiagent.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -72,27 +73,25 @@ public class AgentController {
 
     private final SessionService sessionService;
 
+    private final WorkspaceConfig workspaceConfig;
+
     public AgentController(
             @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
             @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
             ObjectProvider<AcademicConfig> academicConfigProvider,
             ObjectProvider<AcademicKnowledgeBase> academicKnowledgeBaseProvider,
-            SessionService sessionService) {
+            SessionService sessionService,
+            WorkspaceConfig workspaceConfig) {
         this.academicResearcherToolsProvider = academicResearcherToolsProvider;
         this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
         this.academicConfigProvider = academicConfigProvider;
         this.academicKnowledgeBaseProvider = academicKnowledgeBaseProvider;
         this.sessionService = sessionService;
+        this.workspaceConfig = workspaceConfig;
     }
 
     @Resource
     private ChatModel dashscopeChatModel;
-
-    @Value("${app.code-craftsman.workspace-dir:${user.dir}/workspace/code-craftsman}")
-    private String codeWorkspaceDir;
-
-    @Value("${app.academic-researcher.workspace-dir:${user.dir}/workspace/academic-researcher}")
-    private String academicWorkspaceDir;
 
     @Value("${app.agent.sse-timeout:300000}")
     private long sseTimeout;
@@ -100,9 +99,11 @@ public class AgentController {
     /**
      * 文件上传接口
      */
-    @Operation(summary = "上传代码文件", description = "上传代码文件到代码工匠工作目录")
+    @Operation(summary = "上传代码文件", description = "上传代码文件到代码工匠工作目录（按 userId 隔离）")
     @PostMapping("/code/upload")
-    public Map<String, Object> uploadFile(@RequestParam("file") MultipartFile file) {
+    public Map<String, Object> uploadFile(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "userId", required = false) String userId) {
         Map<String, Object> result = new HashMap<>();
         if (file.isEmpty()) {
             result.put("success", false);
@@ -118,12 +119,13 @@ public class AgentController {
         }
 
         try {
-            Path workspace = Paths.get(codeWorkspaceDir).toAbsolutePath().normalize();
+            String userWorkspace = workspaceConfig.getUserWorkspacePath(userId, "code-craftsman");
+            Path workspace = Paths.get(userWorkspace).toAbsolutePath().normalize();
             Files.createDirectories(workspace);
             Path dest = workspace.resolve(fileName);
             file.transferTo(dest.toFile());
 
-            log.info("文件上传成功: {} -> {}", fileName, dest);
+            log.info("文件上传成功: userId={}, file={} -> {}", userId, fileName, dest);
             result.put("success", true);
             result.put("filePath", fileName);
             result.put("message", "上传成功");
@@ -162,8 +164,12 @@ public class AgentController {
             }
         }
 
+        // 从 session 获取 userId，动态创建用户专属工具集
+        String userId = resolveUserId(sessionId);
+        ToolCallback[] userTools = codeCraftsmanConfig.createUserTools(userId);
+
         CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
-                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+                userTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
         // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
@@ -241,8 +247,12 @@ public class AgentController {
             }
         }
 
+        // 从 session 获取 userId，动态创建用户专属工具集
+        String userId = resolveUserId(sessionId);
+        ToolCallback[] userTools = codeCraftsmanConfig.createUserTools(userId);
+
         CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
-                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+                userTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
         // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
@@ -308,8 +318,12 @@ public class AgentController {
 
         SseEmitter sseEmitter = new SseEmitter(sseTimeout);
 
+        // 兼容 SseEmitter 接口（无 sessionId），使用 default 用户
+        String userId = WorkspaceConfig.DEFAULT_USER_ID;
+        ToolCallback[] userTools = codeCraftsmanConfig.createUserTools(userId);
+
         CodeCraftsmanAgent agent = codeCraftsmanConfig.createCodeCraftsmanAgent(
-                codeCraftsmanTools, dashscopeChatModel, codeCraftsmanSystemPrompt
+                userTools, dashscopeChatModel, codeCraftsmanSystemPrompt
         );
 
         agent.runFlux(message)
@@ -547,9 +561,11 @@ public class AgentController {
     /**
      * 学术论文 PDF 上传接口
      */
-    @Operation(summary = "上传学术论文PDF", description = "上传学术论文PDF到工作目录，自动解析并入库到知识库")
+    @Operation(summary = "上传学术论文PDF", description = "上传学术论文PDF到工作目录（按 userId 隔离），自动解析并入库到知识库")
     @PostMapping("/academic/upload")
-    public Map<String, Object> uploadAcademicPDF(@RequestParam("file") MultipartFile file) {
+    public Map<String, Object> uploadAcademicPDF(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "userId", required = false) String userId) {
         Map<String, Object> result = new HashMap<>();
         if (file.isEmpty()) {
             result.put("success", false);
@@ -570,12 +586,13 @@ public class AgentController {
         }
 
         try {
-            Path workspace = Paths.get(academicWorkspaceDir, "papers").toAbsolutePath().normalize();
+            String userWorkspace = workspaceConfig.getUserWorkspacePath(userId, "academic-researcher");
+            Path workspace = Paths.get(userWorkspace, "papers").toAbsolutePath().normalize();
             Files.createDirectories(workspace);
             Path dest = workspace.resolve(fileName);
             file.transferTo(dest.toFile());
 
-            log.info("学术论文上传成功: {} -> {}", fileName, dest);
+            log.info("学术论文上传成功: userId={}, file={} -> {}", userId, fileName, dest);
 
             result.put("success", true);
             result.put("filePath", "papers/" + fileName);
@@ -648,6 +665,23 @@ public class AgentController {
             log.info("Loaded {} history messages for session: {}", loaded, sessionId);
         } catch (Exception e) {
             log.warn("Failed to load history messages for session {}: {}", sessionId, e.getMessage());
+        }
+    }
+
+    /**
+     * 从 sessionId 解析 userId
+     * 优先从 session 表查，查不到或为 null 时 fallback 为 "default"
+     */
+    private String resolveUserId(String sessionId) {
+        if (sessionId == null || sessionId.isEmpty()) {
+            return WorkspaceConfig.DEFAULT_USER_ID;
+        }
+        try {
+            String userId = sessionService.getUserIdBySessionId(sessionId);
+            return (userId != null && !userId.isBlank()) ? userId : WorkspaceConfig.DEFAULT_USER_ID;
+        } catch (Exception e) {
+            log.warn("Failed to resolve userId for session {}: {}", sessionId, e.getMessage());
+            return WorkspaceConfig.DEFAULT_USER_ID;
         }
     }
 }

@@ -58,11 +58,19 @@ public class SessionService {
      * 创建新会话，初始 title 为"新对话"
      */
     public String createSession(String agentType, String title) {
+        return createSession(agentType, title, null);
+    }
+
+    /**
+     * 创建新会话（含 userId），初始 title 为"新对话"
+     * userId 为 null 时存储 NULL，应用层 fallback 为 "default"
+     */
+    public String createSession(String agentType, String title, String userId) {
         String sessionId = UUID.randomUUID().toString().replace("-", "");
         String effectiveTitle = (title != null && !title.isBlank()) ? title : DEFAULT_TITLE;
-        String sql = "INSERT INTO agent_session (session_id, agent_type, title) VALUES (?, ?, ?)";
-        jdbcTemplate.update(sql, sessionId, agentType, effectiveTitle);
-        log.info("Created session: sessionId={}, agentType={}", sessionId, agentType);
+        String sql = "INSERT INTO agent_session (session_id, agent_type, title, user_id) VALUES (?, ?, ?, ?)";
+        jdbcTemplate.update(sql, sessionId, agentType, effectiveTitle, userId);
+        log.info("Created session: sessionId={}, agentType={}, userId={}", sessionId, agentType, userId);
         return sessionId;
     }
 
@@ -108,12 +116,22 @@ public class SessionService {
     }
 
     /**
-     * 根据 sessionId 获取会话信息
+     * 根据 sessionId 获取会话信息（含 user_id）
      */
     public Map<String, Object> getSession(String sessionId) {
-        String sql = "SELECT session_id, agent_type, title, created_at, updated_at " +
+        String sql = "SELECT session_id, agent_type, title, user_id, created_at, updated_at " +
                 "FROM agent_session WHERE session_id = ? AND is_deleted = false";
         List<Map<String, Object>> results = jdbcTemplate.queryForList(sql, sessionId);
+        return results.isEmpty() ? null : results.get(0);
+    }
+
+    /**
+     * 根据 sessionId 获取 userId（用于工具调用时的用户隔离）
+     * 返回 null 时应用层 fallback 为 "default"
+     */
+    public String getUserIdBySessionId(String sessionId) {
+        String sql = "SELECT user_id FROM agent_session WHERE session_id = ? AND is_deleted = false";
+        List<String> results = jdbcTemplate.queryForList(sql, String.class, sessionId);
         return results.isEmpty() ? null : results.get(0);
     }
 

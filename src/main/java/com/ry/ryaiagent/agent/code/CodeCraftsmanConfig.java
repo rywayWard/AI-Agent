@@ -1,5 +1,6 @@
 package com.ry.ryaiagent.agent.code;
 
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.tool.CodeExecutionTool;
 import com.ry.ryaiagent.tool.FileReadTool;
 import com.ry.ryaiagent.tool.FileWriteTool;
@@ -16,13 +17,13 @@ import org.springframework.context.annotation.Configuration;
 /**
  * 代码工匠 Agent 配置类
  * 负责加载 Prompt、注册专属工具、创建 Agent 实例
+ *
+ * 改造：工具注册不再硬编码 workspaceDir，改为通过 WorkspaceConfig 动态获取用户目录
+ * 每次请求时根据 session 的 userId 动态创建工具实例
  */
 @Configuration
 @Slf4j
 public class CodeCraftsmanConfig {
-
-    @Value("${app.code-craftsman.workspace-dir:${user.dir}/workspace/code-craftsman}")
-    private String workspaceDir;
 
     @Value("${app.code-craftsman.model:qwen-plus}")
     private String model;
@@ -69,6 +70,12 @@ public class CodeCraftsmanConfig {
     @Value("${app.search.api-key:}")
     private String searchApiKey;
 
+    private final WorkspaceConfig workspaceConfig;
+
+    public CodeCraftsmanConfig(WorkspaceConfig workspaceConfig) {
+        this.workspaceConfig = workspaceConfig;
+    }
+
     /**
      * 加载代码工匠 System Prompt
      */
@@ -80,35 +87,42 @@ public class CodeCraftsmanConfig {
     }
 
     /**
-     * 注册代码工匠专属工具集
+     * 注册代码工匠专属工具集（默认用户=default，用于 Bean 初始化）
+     * 运行时通过 createUserTools(userId) 动态创建
      */
     @Bean("codeCraftsmanTools")
     public ToolCallback[] codeCraftsmanTools() {
+        return createUserTools(WorkspaceConfig.DEFAULT_USER_ID);
+    }
+
+    /**
+     * 动态创建指定用户的工具集（每次请求时调用）
+     * userId=null/空 → fallback 为 "default"
+     */
+    public ToolCallback[] createUserTools(String userId) {
         java.util.List<ToolCallback> toolList = new java.util.ArrayList<>();
 
         if (fileReadEnabled) {
-            java.util.Collections.addAll(toolList, ToolCallbacks.from(new FileReadTool(workspaceDir)));
+            java.util.Collections.addAll(toolList, ToolCallbacks.from(new FileReadTool(userId, workspaceConfig)));
         }
         if (fileWriteEnabled) {
-            java.util.Collections.addAll(toolList, ToolCallbacks.from(new FileWriteTool(workspaceDir)));
+            java.util.Collections.addAll(toolList, ToolCallbacks.from(new FileWriteTool(userId, workspaceConfig)));
         }
         if (codeExecutionEnabled) {
-            java.util.Collections.addAll(toolList, ToolCallbacks.from(new CodeExecutionTool(dockerEnabled, dockerImage, dockerTimeout, workspaceDir)));
+            java.util.Collections.addAll(toolList, ToolCallbacks.from(new CodeExecutionTool(dockerEnabled, dockerImage, dockerTimeout, userId, workspaceConfig)));
         }
         if (webSearchEnabled) {
             java.util.Collections.addAll(toolList, ToolCallbacks.from(new WebSearchTool(searchApiKey)));
         }
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
-        log.info("Code Craftsman tools registered: fileRead={}, fileWrite={}, codeExecution={}, webSearch={}, terminate=true",
-                fileReadEnabled, fileWriteEnabled, codeExecutionEnabled, webSearchEnabled);
+        log.debug("Code Craftsman tools created for userId={}: fileRead={}, fileWrite={}, codeExecution={}, webSearch={}",
+                userId, fileReadEnabled, fileWriteEnabled, codeExecutionEnabled, webSearchEnabled);
         return toolList.toArray(new ToolCallback[0]);
     }
 
     /**
      * 创建代码工匠 Agent 实例（每次请求新建，保证状态隔离）
-     * 注意：不用 @Bean 单例，因为 Agent 有状态（messageList、state 等）
-     * 由 Controller 调用 createCodeCraftsmanAgent() 获取新实例
      */
     public CodeCraftsmanAgent createCodeCraftsmanAgent(ToolCallback[] tools, ChatModel chatModel, String systemPrompt) {
         return new CodeCraftsmanAgent(tools, chatModel, systemPrompt, temperature, maxSteps);

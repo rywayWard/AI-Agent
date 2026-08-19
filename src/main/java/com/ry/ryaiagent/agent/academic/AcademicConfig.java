@@ -1,5 +1,6 @@
 package com.ry.ryaiagent.agent.academic;
 
+import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
 import com.ry.ryaiagent.tool.research.KnowledgeBaseSearchTool;
 import com.ry.ryaiagent.tool.research.PaperSearchTool;
@@ -16,16 +17,13 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 
 /**
- * 学术研究员 Agent 配置类
- * 负责加载 Prompt、注册专属工具、创建 Agent 实例
+ * 学术研究员 Agent 配置类（多用户隔离版）
+ * 工具注册通过 WorkspaceConfig 动态获取用户目录
  */
 @Configuration
 @Lazy
 @Slf4j
 public class AcademicConfig {
-
-    @Value("${app.academic-researcher.workspace-dir:${user.dir}/workspace/academic-researcher}")
-    private String workspaceDir;
 
     @Value("${app.academic-researcher.model:qwen-plus}")
     private String model;
@@ -87,6 +85,12 @@ public class AcademicConfig {
     @Value("${app.academic-researcher.vector-store.top-k:5}")
     private int topK;
 
+    private final WorkspaceConfig workspaceConfig;
+
+    public AcademicConfig(WorkspaceConfig workspaceConfig) {
+        this.workspaceConfig = workspaceConfig;
+    }
+
     /**
      * 加载学术研究员 System Prompt
      */
@@ -98,10 +102,17 @@ public class AcademicConfig {
     }
 
     /**
-     * 注册学术研究员专属工具集
+     * 注册学术研究员专属工具集（默认用户=default，用于 Bean 初始化）
      */
     @Bean("academicResearcherTools")
     public ToolCallback[] academicResearcherTools(AcademicKnowledgeBase academicKnowledgeBase) {
+        return createUserTools(WorkspaceConfig.DEFAULT_USER_ID, academicKnowledgeBase);
+    }
+
+    /**
+     * 动态创建指定用户的工具集
+     */
+    public ToolCallback[] createUserTools(String userId, AcademicKnowledgeBase academicKnowledgeBase) {
         java.util.List<ToolCallback> toolList = new java.util.ArrayList<>();
 
         if (paperSearchEnabled) {
@@ -114,10 +125,10 @@ public class AcademicConfig {
             java.util.Collections.addAll(toolList, ToolCallbacks.from(paperSearchTool));
         }
         if (pdfParseEnabled) {
-            java.util.Collections.addAll(toolList, ToolCallbacks.from(new PDFParseTool(workspaceDir)));
+            java.util.Collections.addAll(toolList, ToolCallbacks.from(new PDFParseTool(userId, workspaceConfig)));
         }
         if (reportGeneratorEnabled) {
-            java.util.Collections.addAll(toolList, ToolCallbacks.from(new ReportGeneratorTool(workspaceDir)));
+            java.util.Collections.addAll(toolList, ToolCallbacks.from(new ReportGeneratorTool(userId, workspaceConfig)));
         }
         if (knowledgeBaseSearchEnabled) {
             KnowledgeBaseSearchTool knowledgeBaseSearchTool = new KnowledgeBaseSearchTool(
@@ -127,8 +138,7 @@ public class AcademicConfig {
         }
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
-        log.info("Academic Researcher tools registered: paperSearch={}, pdfParse={}, reportGenerator={}, knowledgeBaseSearch={}, terminate=true",
-                paperSearchEnabled, pdfParseEnabled, reportGeneratorEnabled, knowledgeBaseSearchEnabled);
+        log.debug("Academic Researcher tools created for userId={}", userId);
         return toolList.toArray(new ToolCallback[0]);
     }
 
