@@ -2,6 +2,7 @@ package com.ry.ryaiagent.agent.academic;
 
 import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
+import com.ry.ryaiagent.skill.ReferenceFormatSkill;
 import com.ry.ryaiagent.tool.research.KnowledgeBaseSearchTool;
 import com.ry.ryaiagent.tool.research.PaperSearchTool;
 import com.ry.ryaiagent.tool.research.PDFParseTool;
@@ -86,9 +87,11 @@ public class AcademicConfig {
     private int topK;
 
     private final WorkspaceConfig workspaceConfig;
+    private final ReferenceFormatSkill referenceFormatSkill;
 
-    public AcademicConfig(WorkspaceConfig workspaceConfig) {
+    public AcademicConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill) {
         this.workspaceConfig = workspaceConfig;
+        this.referenceFormatSkill = referenceFormatSkill;
     }
 
     /**
@@ -136,6 +139,7 @@ public class AcademicConfig {
             );
             java.util.Collections.addAll(toolList, ToolCallbacks.from(knowledgeBaseSearchTool));
         }
+        java.util.Collections.addAll(toolList, ToolCallbacks.from(referenceFormatSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
         log.debug("Academic Researcher tools created for userId={}", userId);

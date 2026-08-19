@@ -1,6 +1,7 @@
 package com.ry.ryaiagent.agent.code;
 
 import com.ry.ryaiagent.config.WorkspaceConfig;
+import com.ry.ryaiagent.skill.ReferenceFormatSkill;
 import com.ry.ryaiagent.tool.CodeExecutionTool;
 import com.ry.ryaiagent.tool.FileReadTool;
 import com.ry.ryaiagent.tool.FileWriteTool;
@@ -71,9 +72,11 @@ public class CodeCraftsmanConfig {
     private String searchApiKey;
 
     private final WorkspaceConfig workspaceConfig;
+    private final ReferenceFormatSkill referenceFormatSkill;
 
-    public CodeCraftsmanConfig(WorkspaceConfig workspaceConfig) {
+    public CodeCraftsmanConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill) {
         this.workspaceConfig = workspaceConfig;
+        this.referenceFormatSkill = referenceFormatSkill;
     }
 
     /**
@@ -114,6 +117,7 @@ public class CodeCraftsmanConfig {
         if (webSearchEnabled) {
             java.util.Collections.addAll(toolList, ToolCallbacks.from(new WebSearchTool(searchApiKey)));
         }
+        java.util.Collections.addAll(toolList, ToolCallbacks.from(referenceFormatSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
         log.debug("Code Craftsman tools created for userId={}: fileRead={}, fileWrite={}, codeExecution={}, webSearch={}",

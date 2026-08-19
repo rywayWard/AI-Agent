@@ -49,6 +49,7 @@ public class ToolResultFormatter {
             case "executeCode" -> formatExecuteCodeResult(parsed);
             case "parsePDF" -> formatParsePDFResult(parsed);
             case "searchStackOverflow" -> formatStackOverflowResult(parsed);
+            case "formatArxivReference" -> formatReferenceResult(rawData);
             case "doTerminate" -> formatTerminateResult(parsed);
             default -> {
                 // 未知工具：截取前80字符
@@ -134,6 +135,13 @@ public class ToolResultFormatter {
         return count > 0
                 ? "🔍Stack Overflow｜找到 " + count + " 条结果"
                 : "🔍Stack Overflow｜未找到相关结果";
+    }
+
+    private static String formatReferenceResult(String rawData) {
+        if (rawData.startsWith("Error:")) {
+            return "❌参考文献格式化失败｜" + rawData.substring(6).trim();
+        }
+        return "📖参考文献格式化成功｜GB/T 7714";
     }
 
     private static String formatTerminateResult(JSONObject parsed) {

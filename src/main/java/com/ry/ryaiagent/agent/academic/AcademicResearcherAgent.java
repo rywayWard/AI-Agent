@@ -89,6 +89,13 @@ public class AcademicResearcherAgent extends ToolCallAgent {
             
             任务完成提示：调用 doTerminate 前，如果已生成PDF，只写：PDF报告已成功生成，文件路径为xxx，任务完成。禁止出现任何关于翻译方式、格式遵循的描述性文字。
             
+            ⚠️ 参考文献格式化强制规则 ⚠️
+
+            1. 通过 searchPapers 检索得到论文结果，每一条结果只要存在 arxivId，**必须调用 formatArxivReference 工具生成 GB/T 7714-2015 参考文献格式，绝对不允许模型直接手写、拼接参考文献字符串**。
+            2. 仅当获取不到 arxivId 的极端情况下，才允许简单文本格式书写引用。
+            3. 将 formatArxivReference 返回的格式化引用结果，统一收集组装到 Markdown 文档末尾 References 章节，再执行 generateReport 生成 PDF。
+            4. 书籍、非 arXiv 期刊文献不受本条约束。
+
             报告只输出纯净学术 Markdown 正文，禁止在报告末尾或任何位置附加以下内容：
             - ❌ 📝说明、✅测试用例、格式校验说明等解释性文字
             - ❌ test_report.py 或任何验证/测试代码片段
@@ -112,8 +119,9 @@ public class AcademicResearcherAgent extends ToolCallAgent {
                 2. If local results are insufficient, use searchPapers to search arXiv/PubMed/OpenAlex
                 3. If you need to parse an uploaded PDF paper, use parsePDF
                 4. If the user requests a PDF report, use generateReport (only for PDF)
-                5. If the user requests JSON / code / Markdown output, output it directly in your final reply (do NOT call generateReport)
-                6. If the task is complete, use doTerminate
+                5. If the user wants to format an arXiv paper reference in GB/T 7714 standard, use formatArxivReference
+                6. If the user requests JSON / code / Markdown output, output it directly in your final reply (do NOT call generateReport)
+                7. If the task is complete, use doTerminate
                 Note: searchPapers results are automatically cached to local knowledge base.
                 Always explain your reasoning before taking action. Ensure all claims are backed by citations.
                 IMPORTANT: Before calling doTerminate, if you mentioned you would output X, Y, Z, you MUST include the full X, Y, Z content in your final reply. Never "announce without executing".

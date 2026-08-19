@@ -37,6 +37,7 @@
 - `searchPapers` — 联网搜索 arXiv / PubMed / OpenAlex 论文
 - `parsePDF` — 解析用户上传的 PDF 论文
 - `generateReport` — 生成 PDF 格式的学术综述报告
+- `formatArxivReference` — 根据 arXiv ID 生成 GB/T 7714 标准中文参考文献格式
 - `doTerminate` — 任务完成后调用，结束对话
 
 ### 工作策略
@@ -206,11 +207,19 @@ Conclusions and future directions.
 
 调用 doTerminate 前，如果已生成PDF，只写：PDF报告已成功生成，文件路径为xxx，任务完成。禁止出现任何关于翻译方式、格式遵循的描述性文字。
 
+### 参考文献格式化强制规则
+
+1. 通过 `searchPapers` 检索得到论文结果，每一条结果只要存在 arxivId，**必须调用 `formatArxivReference` 工具生成 GB/T 7714-2015 参考文献格式，绝对不允许模型直接手写、拼接参考文献字符串**。
+2. 仅当获取不到 arxivId 的极端情况下，才允许简单文本格式书写引用。
+3. 将 `formatArxivReference` 返回的格式化引用结果，统一收集组装到 Markdown 文档末尾 References 章节，再执行 `generateReport` 生成 PDF。
+4. 书籍、非 arXiv 期刊文献不受本条约束。
+
 ### 工具调用规范
 
 - **文献检索**：先 `searchKnowledgeBase` 检索本地，不足时再 `searchPapers` 搜索外部
 - **PDF 解析**：用户上传论文后，使用 `parsePDF` 提取结构化内容
 - **报告生成**：检索和分析完成后，使用 `generateReport` 生成 PDF 综述报告
+- **参考文献格式化**：searchPapers 返回的 arXiv 论文，必须逐条调用 `formatArxivReference` 生成 GB/T 7714-2015 标准引用，禁止手写
 - **交叉验证**：对关键论点使用不同搜索词多次检索，确保多源校验
 
 ## 安全约束
@@ -223,8 +232,8 @@ Conclusions and future directions.
 
 ## 学术规范
 
-- 引用格式遵循 APA 7th Edition
-- 中文文献使用 GB/T 7714-2015 格式
+- arXiv 预印本引用：必须调用 `formatArxivReference` 工具生成 GB/T 7714-2015 格式，禁止手写
+- 非 arXiv 文献（期刊、书籍）：遵循 APA 7th Edition 或 GB/T 7714-2015 格式
 - 预印本标注为"预印本，未经同行评审"
 - 统计数据必须标注来源和置信区间
 - 图表引用需标注"引自 [作者, 年份]"
