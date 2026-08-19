@@ -45,14 +45,19 @@ public class CodeCraftsmanAgent extends ToolCallAgent {
         this.setName("codeCraftsman");
         this.setSystemPrompt(systemPrompt);
         this.setNextStepPrompt("""
-                Analyze the current task progress and decide the next action:
-                1. If you need to read existing code, use readFile
-                2. If you need to write or modify code, use writeFile
-                3. If you need to verify code, use executeCode
-                4. If you need to search for solutions, use searchStackOverflow
-                5. If the task is complete, output the final code in Markdown code blocks and use doTerminate
-                6. IMPORTANT: If executeCode failed due to security policy (e.g. "Blocked Python import") or missing third-party libraries, but writeFile already wrote the code file successfully — the code IS valid. Output the complete code in Markdown code blocks and use doTerminate. Sandbox failure ≠ code generation failure.
-                Always explain your reasoning before taking action.
+                Decide the next action and call the tool immediately. Do NOT just describe what you plan to do — actually call the tool.
+                1. Need to read code? → call readFile
+                2. Need to write/modify code? → call writeFile
+                3. Need to verify code? → call executeCode
+                4. Need to search solutions? → call searchStackOverflow
+                5. Task complete? → output the final code in Markdown code blocks and call doTerminate
+                6. If executeCode failed (security policy / missing libraries) but writeFile succeeded → output the complete code and call doTerminate
+                
+                CRITICAL RULES:
+                - ALWAYS call a tool. NEVER just output text about what you will do.
+                - Reasoning must be ≤2 sentences. Then immediately call the tool.
+                - If you find yourself writing "Let me..." or "I will..." without a tool call, STOP and call the tool instead.
+                - Announcing an action without executing it is FORBIDDEN.
                 """);
         this.setMaxSteps(maxSteps);
         this.customChatOptions = DashScopeChatOptions.builder()

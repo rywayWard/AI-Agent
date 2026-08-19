@@ -20,7 +20,7 @@ const routes = [
         name: 'home',
         component: HomeView,
         meta: {
-          title: '星云AI - 首页',
+          title: '首页',
           sidebarSection: 'home',
         },
       },
@@ -65,7 +65,7 @@ const router = createRouter({
 
 // 全局导航守卫：动态设置页面标题
 router.beforeEach((to) => {
-  const baseTitle = '星云AI'
+  const baseTitle = '一昂AI'
   if (to.meta.title) {
     document.title = `${to.meta.title} - ${baseTitle}`
   } else {
