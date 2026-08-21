@@ -34,7 +34,22 @@ public class SessionService {
     }
 
     /**
-     * 查询指定 agentType 的会话列表（未删除，按 created_at DESC）
+     * 查询指定 agentType 的会话列表（未删除，按 updated_at DESC）
+     * 按 userId 过滤，确保用户只能看到自己的会话
+     */
+    public List<Map<String, Object>> listSessions(String agentType, String userId) {
+        if (userId != null && !"default".equals(userId)) {
+            String sql = "SELECT session_id, agent_type, title, created_at, updated_at " +
+                    "FROM agent_session WHERE is_deleted = false AND agent_type = ? AND user_id = ? " +
+                    "ORDER BY updated_at DESC";
+            return jdbcTemplate.queryForList(sql, agentType, userId);
+        }
+        // 兜底：无 userId 时查全部（兼容旧逻辑）
+        return listSessions(agentType);
+    }
+
+    /**
+     * 查询指定 agentType 的会话列表（未删除，不过滤 userId —— 内部/兼容用）
      */
     public List<Map<String, Object>> listSessions(String agentType) {
         String sql = "SELECT session_id, agent_type, title, created_at, updated_at " +
@@ -133,6 +148,21 @@ public class SessionService {
         String sql = "SELECT user_id FROM agent_session WHERE session_id = ? AND is_deleted = false";
         List<String> results = jdbcTemplate.queryForList(sql, String.class, sessionId);
         return results.isEmpty() ? null : results.get(0);
+    }
+
+    /**
+     * 校验会话是否属于指定用户
+     * userId 为 null / "default" 时放行（兼容旧数据）
+     */
+    public boolean isSessionOwnedByUser(String sessionId, String userId) {
+        Map<String, Object> session = getSession(sessionId);
+        if (session == null) return false;
+        Object sessionUserId = session.get("user_id");
+        // 会话没有 user_id（旧数据），放行
+        if (sessionUserId == null) return true;
+        // 当前用户是 default，放行
+        if (userId == null || "default".equals(userId)) return true;
+        return sessionUserId.toString().equals(userId);
     }
 
     /**

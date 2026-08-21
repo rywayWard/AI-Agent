@@ -242,14 +242,32 @@ export const login = (username, password) => {
   return request.post('/auth/login', { username, password })
 }
 
+// 注册
+export const register = (username, password) => {
+  return request.post('/auth/register', { username, password })
+}
+
 // 检查认证状态
 export const checkAuthStatus = () => {
   return request.get('/auth/status')
 }
 
+// 修改密码
+export const changePassword = (oldPassword, newPassword) => {
+  return request.put('/auth/password', { oldPassword, newPassword })
+}
+
+// 获取用户列表（管理员）
+export const listUsers = () => {
+  return request.get('/auth/users')
+}
+
 export default {
   login,
+  register,
   checkAuthStatus,
+  changePassword,
+  listUsers,
   listSessions,
   getSessionMessages,
   createSession,

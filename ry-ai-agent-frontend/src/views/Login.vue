@@ -39,7 +39,8 @@
       </form>
 
       <div class="login-footer">
-        <p class="hint">提示：初始账号密码由后端 <code>ADMIN_USERNAME</code> / <code>ADMIN_PASSWORD</code> 环境变量配置</p>
+        <p class="hint">没有账号？<router-link :to="{ name: 'register' }" class="link">立即注册</router-link></p>
+        <p class="hint" style="margin-top: 8px;">提示：初始管理员账号由后端环境变量配置</p>
       </div>
     </div>
   </div>
@@ -49,7 +50,7 @@
 import { ref, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { login as apiLogin } from '@/api'
-import { setToken, setUserId } from '@/utils/auth'
+import { setToken, setUserId, setUserRole } from '@/utils/auth'
 
 const router = useRouter()
 const route = useRoute()
@@ -74,6 +75,7 @@ const handleLogin = async () => {
     const data = res.data || res
     setToken(data.token)
     setUserId(data.userId)
+    setUserRole(data.role)
     const redirect = route.query.redirect || '/'
     router.replace(redirect)
   } catch (err) {
@@ -230,5 +232,14 @@ const handleLogin = async () => {
   font-family: 'Monaco', 'Menlo', monospace;
   font-size: 11px;
   color: #555;
+}
+
+.link {
+  color: #667eea;
+  text-decoration: none;
+}
+
+.link:hover {
+  text-decoration: underline;
 }
 </style>

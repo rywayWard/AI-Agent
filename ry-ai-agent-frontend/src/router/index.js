@@ -11,6 +11,7 @@ const HomeView = () => import('@/views/HomeView.vue')
 const ChatView = () => import('@/views/ChatView.vue')
 const SettingsView = () => import('@/views/SettingsView.vue')
 const LoginView = () => import('@/views/Login.vue')
+const RegisterView = () => import('@/views/Register.vue')
 
 const routes = [
   // 登录页（无侧边栏布局）
@@ -19,6 +20,13 @@ const routes = [
     name: 'login',
     component: LoginView,
     meta: { title: '登录' },
+  },
+  // 注册页（无侧边栏布局）
+  {
+    path: '/register',
+    name: 'register',
+    component: RegisterView,
+    meta: { title: '注册' },
   },
   {
     path: '/',
@@ -83,8 +91,8 @@ router.beforeEach((to) => {
   }
 
   // 登录页直接放行
-  if (to.name === 'login') {
-    // 已登录用户访问 /login 时直接跳首页
+  if (to.name === 'login' || to.name === 'register') {
+    // 已登录用户访问 /login 或 /register 时直接跳首页
     if (isAuthenticated()) {
       return { name: 'home' }
     }

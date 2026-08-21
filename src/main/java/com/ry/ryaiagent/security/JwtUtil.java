@@ -13,6 +13,7 @@ import java.util.Date;
 
 /**
  * JWT 工具类：生成、解析、验证 Token
+ * Token 包含 userId (subject) + role (claim)
  */
 @Component
 @Slf4j
@@ -24,7 +25,6 @@ public class JwtUtil {
     public JwtUtil(
             @Value("${app.auth.jwt-secret}") String secret,
             @Value("${app.auth.jwt-expiration:86400000}") long expiration) {
-        // 密钥至少 32 字符（256 位），不足则补齐
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             byte[] padded = new byte[32];
@@ -36,18 +36,26 @@ public class JwtUtil {
     }
 
     /**
-     * 生成 JWT Token
+     * 生成 JWT Token（含 role）
      */
-    public String generateToken(String userId) {
+    public String generateToken(String userId, String role) {
         Date now = new Date();
         Date expiryDate = new Date(now.getTime() + expiration);
 
         return Jwts.builder()
                 .subject(userId)
+                .claim("role", role)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
                 .compact();
+    }
+
+    /**
+     * 兼容旧调用：生成不含 role 的 Token
+     */
+    public String generateToken(String userId) {
+        return generateToken(userId, "USER");
     }
 
     /**
@@ -56,6 +64,14 @@ public class JwtUtil {
     public String getUserIdFromToken(String token) {
         Claims claims = parseToken(token);
         return claims != null ? claims.getSubject() : null;
+    }
+
+    /**
+     * 从 Token 中提取 role
+     */
+    public String getRoleFromToken(String token) {
+        Claims claims = parseToken(token);
+        return claims != null ? claims.get("role", String.class) : null;
     }
 
     /**

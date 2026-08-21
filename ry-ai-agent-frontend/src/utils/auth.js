@@ -3,19 +3,22 @@
 
 const TOKEN_KEY = 'ry_ai_token'
 const USER_ID_KEY = 'ry_ai_user_id'
+const USER_ROLE_KEY = 'ry_ai_user_role'
 
 // 内存缓存，避免每次都读 localStorage
 let _tokenCache = null
 let _userIdCache = null
+let _userRoleCache = null
 
 // 启动时从 localStorage 读一次
 try {
   _tokenCache = localStorage.getItem(TOKEN_KEY) || null
   _userIdCache = localStorage.getItem(USER_ID_KEY) || null
+  _userRoleCache = localStorage.getItem(USER_ROLE_KEY) || null
 } catch (e) {
-  // localStorage 不可用时（如隐私模式），降级为内存
   _tokenCache = null
   _userIdCache = null
+  _userRoleCache = null
 }
 
 export function getToken() {
@@ -52,12 +55,31 @@ export function setUserId(userId) {
   }
 }
 
+export function getUserRole() {
+  return _userRoleCache || 'USER'
+}
+
+export function setUserRole(role) {
+  _userRoleCache = role
+  try {
+    if (role) {
+      localStorage.setItem(USER_ROLE_KEY, role)
+    } else {
+      localStorage.removeItem(USER_ROLE_KEY)
+    }
+  } catch (e) {
+    // ignore
+  }
+}
+
 export function clearAuth() {
   _tokenCache = null
   _userIdCache = null
+  _userRoleCache = null
   try {
     localStorage.removeItem(TOKEN_KEY)
     localStorage.removeItem(USER_ID_KEY)
+    localStorage.removeItem(USER_ROLE_KEY)
   } catch (e) {
     // ignore
   }

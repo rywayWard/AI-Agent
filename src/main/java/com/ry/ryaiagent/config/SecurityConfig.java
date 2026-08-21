@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -31,6 +32,7 @@ import java.util.List;
  */
 @Configuration
 @EnableWebSecurity
+@EnableMethodSecurity  // 启用 @PreAuthorize 方法级权限
 @RequiredArgsConstructor
 public class SecurityConfig {
 
@@ -62,8 +64,8 @@ public class SecurityConfig {
 
                 // 接口权限
                 .authorizeHttpRequests(auth -> auth
-                        // 放行：登录接口
-                        .requestMatchers("/auth/login", "/auth/status").permitAll()
+                        // 放行：登录 + 注册接口
+                        .requestMatchers("/auth/login", "/auth/register", "/auth/status").permitAll()
                         // 放行：Swagger/Knife4j 文档（仅开发环境，生产环境应关闭 knife4j.enable）
                         .requestMatchers("/doc.html", "/swagger-ui/**", "/v3/api-docs/**",
                                 "/webjars/**", "/swagger-resources/**").permitAll()
