@@ -86,7 +86,7 @@ public class CodeExecutionTool {
             "Supports python, javascript, typescript, java, sql, go, rust, cpp. " +
             "Security: Docker isolation with --cap-drop=ALL --read-only --network=none, " +
             "code static analysis blocks dangerous patterns, 30s timeout, 256MB memory limit. " +
-            "Falls back to ProcessBuilder with security policy if Docker is unavailable.")
+            "Docker MUST be available — ProcessBuilder fallback is disabled for security.")
     public String executeCode(
             @ToolParam(description = "Programming language: python, javascript, typescript, java, sql, go, rust, cpp") String language,
             @ToolParam(description = "Complete source code to execute") String code,
@@ -101,7 +101,19 @@ public class CodeExecutionTool {
             return buildResult("", "Security policy violation: " + securityError, -1, 0, false);
         }
 
-        // 1. 写入临时文件到用户隔离目录
+        // 1. Docker 必须可用（生产环境禁止 ProcessBuilder 回退）
+        if (!dockerEnabled) {
+            log.error("Docker is disabled (app.code-craftsman.docker.enabled=false). Code execution refused for security.");
+            return buildResult("", "Code execution is disabled: Docker sandbox is not enabled. " +
+                    "Set app.code-craftsman.docker.enabled=true and ensure Docker is running.", -1, 0, false);
+        }
+        if (!isDockerAvailable()) {
+            log.error("Docker is enabled but not available. Code execution refused for security.");
+            return buildResult("", "Code execution is unavailable: Docker is not running. " +
+                    "Start Docker service and try again.", -1, 0, false);
+        }
+
+        // 2. 写入临时文件到用户隔离目录
         String ext = LANGUAGE_EXTENSIONS.getOrDefault(language.toLowerCase(), ".txt");
         String fileName = "sandbox_" + System.currentTimeMillis() + ext;
         Path tempFile;
@@ -125,13 +137,8 @@ public class CodeExecutionTool {
             return buildResult("", "Failed to write temp file: " + e.getMessage(), -1, 0, false);
         }
 
-        // 2. 选择执行方式
-        if (dockerEnabled && isDockerAvailable()) {
-            return executeWithDocker(tempFile, language, stdin);
-        } else {
-            log.warn("Docker unavailable, using ProcessBuilder fallback (security policy active)");
-            return executeWithProcessBuilder(tempFile, language, stdin);
-        }
+        // 3. 仅通过 Docker 执行
+        return executeWithDocker(tempFile, language, stdin);
     }
 
     private String executeWithDocker(Path tempFile, String language, String stdin) {

@@ -61,6 +61,25 @@
 - **第七版 (v7)**：多人环境安全加固
   - 核心改动：agent_session 新增 user_id；WorkspaceConfig 统一管理路径；文件工具按 userId 隔离；安全校验防跨用户越权；定时清理 .sandbox/reports 过期文件；userId 默认 fallback 为 "default"
 
+## 安全审计发现（云部署前）
+- **P0 CRITICAL**：(1) CodeExecutionTool ProcessBuilder回退=宿主机RCE，必须开Docker或禁用回退；(2) 零认证—所有API裸奔；(3) CORS `allowedOriginPatterns("*")` + `allowCredentials(true)`
+- **P1 HIGH**：(4) Knife4j生产环境暴露；(5) 响应/prompt泄露服务器绝对路径；(6) 无速率限制→Token费用爆炸；(7) SessionController无越权校验
+- **P2 MEDIUM**：(8) generateTitleByLLM prompt注入；(9) MCP npx -y自动确认；(10) 错误信息泄露内部细节；(11) 无HTTPS强制；(12) DB用户名硬编码默认值
+
+## 安全加固已实施（2026-08-21）
+- **P0-1 ✅**: CodeExecutionTool 已禁用 ProcessBuilder 回退，Docker 不可用时直接拒绝执行
+- **P0-2 ✅**: Spring Security + JWT 认证框架已部署
+  - 登录: POST /api/auth/login → 返回 JWT Token
+  - 验证: Header `Authorization: Bearer <token>` 或 查询参数 `?token=<token>`
+  - 放行: /auth/*, /doc.html, /swagger-ui/**, OPTIONS预检
+  - 管理员账号: 环境变量 ADMIN_USERNAME / ADMIN_PASSWORD
+  - JWT密钥: 环境变量 JWT_SECRET（至少32字符）
+- **P0-3 ✅**: CORS 收紧到配置白名单
+  - CorsConfig 已清空，CORS 统一到 SecurityConfig
+  - 允许域名: 环境变量 CORS_ALLOWED_ORIGINS（逗号分隔）
+  - 默认: http://localhost:5173,http://localhost:3000
+- **P1~P2 待修**: Knife4j生产关闭、路径泄露、速率限制、SessionController越权等
+
 ## 部署上线注意事项（老板要求：每次部署前必须提醒）
 1. **RDS 隔离**：本地和云服务器共用同一 RDS → 必须换全新 RDS 实例隔离测试数据。
 2. **文件路径**：工作目录统一由 `app.workspace.base-path` 配置，禁止硬编码。PDF 导出存云服务器磁盘。

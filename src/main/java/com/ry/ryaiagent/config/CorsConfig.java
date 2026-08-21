@@ -1,25 +1,11 @@
 package com.ry.ryaiagent.config;
 
-import org.springframework.context.annotation.Configuration;
-import org.springframework.web.servlet.config.annotation.CorsRegistry;
-import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-
 /**
- * 全局跨域配置
+ * CORS 配置已迁移到 SecurityConfig 统一管理
+ * （Spring Security 的 cors() 优先级高于 WebMvcConfigurer，
+ *   两处同时配置会导致冲突，因此此类不再注册 CORS 规则）
+ *
+ * 允许的域名在 application.yml 中配置：
+ *   app.auth.cors.allowed-origins=http://localhost:5173,http://localhost:3000
+ * 生产环境通过环境变量 CORS_ALLOWED_ORIGINS 注入实际域名
  */
-@Configuration
-public class CorsConfig implements WebMvcConfigurer {
-
-    @Override
-    public void addCorsMappings(CorsRegistry registry) {
-        // 覆盖所有请求
-        registry.addMapping("/**")
-                // 允许发送 Cookie
-                .allowCredentials(true)
-                // 放行哪些域名（必须用 patterns，否则 * 会和 allowCredentials 冲突）
-                .allowedOriginPatterns("*")
-                .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
-                .allowedHeaders("*")
-                .exposedHeaders("*");
-    }
-}

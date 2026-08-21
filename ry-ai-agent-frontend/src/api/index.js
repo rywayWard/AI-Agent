@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { getToken, clearAuth } from '@/utils/auth'
 
 // 根据环境变量设置 API 基础 URL
 const API_BASE_URL = process.env.NODE_ENV === 'production' 
@@ -11,6 +12,34 @@ const request = axios.create({
   timeout: 60000
 })
 
+// 请求拦截器：自动附加 JWT Token
+request.interceptors.request.use(
+  (config) => {
+    const token = getToken()
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`
+    }
+    return config
+  },
+  (error) => Promise.reject(error)
+)
+
+// 响应拦截器：401 统一处理 → 清除 token + 跳登录页
+request.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error.response && error.response.status === 401) {
+      // 避免在登录页本身触发跳转
+      if (window.location.pathname !== '/login') {
+        clearAuth()
+        const redirect = encodeURIComponent(window.location.pathname + window.location.search)
+        window.location.href = `/login?redirect=${redirect}`
+      }
+    }
+    return Promise.reject(error)
+  }
+)
+
 // 封装SSE连接（GET 方式，使用 EventSource）
 export const connectSSE = (url, params, onMessage, onError) => {
   // 构建带参数的URL
@@ -18,15 +47,18 @@ export const connectSSE = (url, params, onMessage, onError) => {
     .filter(key => params[key] !== undefined && params[key] !== null && params[key] !== '')
     .map(key => `${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`)
     .join('&')
-  
-  const fullUrl = `${API_BASE_URL}${url}?${queryString}`
-  
+
+  // EventSource 不支持自定义 Header，token 走查询参数
+  const token = getToken()
+  const tokenParam = token ? `&token=${encodeURIComponent(token)}` : ''
+  const fullUrl = `${API_BASE_URL}${url}?${queryString}${tokenParam}`
+
   // 创建EventSource
   const eventSource = new EventSource(fullUrl)
-  
+
   eventSource.onmessage = event => {
     let data = event.data
-    
+
     // 检查是否是特殊标记
     if (data === '[DONE]') {
       if (onMessage) onMessage('[DONE]')
@@ -35,12 +67,12 @@ export const connectSSE = (url, params, onMessage, onError) => {
       if (onMessage) onMessage(data)
     }
   }
-  
+
   eventSource.onerror = error => {
     if (onError) onError(error)
     eventSource.close()
   }
-  
+
   // 返回eventSource实例，以便后续可以关闭连接
   return eventSource
 }
@@ -63,14 +95,22 @@ export const connectSSEPost = (url, body, onMessage, onError) => {
     }
   }
 
+  // POST 方式可走 Header 传 token
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': 'text/event-stream',
+  }
+  const token = getToken()
+  if (token) {
+    headers.Authorization = `Bearer ${token}`
+  }
+
   fetch(fullUrl, {
     method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'text/event-stream',
-    },
+    headers,
     body: JSON.stringify(body),
     signal: controller.signal,
+    credentials: 'omit',
   })
     .then(response => {
       if (!response.ok) {
@@ -195,7 +235,21 @@ export const uploadCodeFile = (file) => {
   })
 }
 
+// ==================== 认证接口 ====================
+
+// 登录
+export const login = (username, password) => {
+  return request.post('/auth/login', { username, password })
+}
+
+// 检查认证状态
+export const checkAuthStatus = () => {
+  return request.get('/auth/status')
+}
+
 export default {
+  login,
+  checkAuthStatus,
   listSessions,
   getSessionMessages,
   createSession,
