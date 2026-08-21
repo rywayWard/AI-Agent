@@ -50,6 +50,8 @@ public class ToolResultFormatter {
             case "parsePDF" -> formatParsePDFResult(parsed);
             case "searchStackOverflow" -> formatStackOverflowResult(parsed);
             case "formatArxivReference" -> formatReferenceResult(rawData);
+            case "parsePdfText" -> formatParsePdfTextResult(rawData);
+            case "storePdfToVector" -> formatStorePdfToVectorResult(rawData);
             case "doTerminate" -> formatTerminateResult(parsed);
             default -> {
                 // 未知工具：截取前80字符
@@ -142,6 +144,31 @@ public class ToolResultFormatter {
             return "❌参考文献格式化失败｜" + rawData.substring(6).trim();
         }
         return "📖参考文献格式化成功｜GB/T 7714";
+    }
+
+    private static String formatParsePdfTextResult(String rawData) {
+        if (rawData.startsWith("Error:")) {
+            return "❌PDF文本提取失败｜" + rawData.substring(6).trim();
+        }
+        // 提取关键信息：Pages 和 Characters
+        int pages = 0;
+        int chars = 0;
+        var pageMatch = java.util.regex.Pattern.compile("Pages:\\s*(\\d+)").matcher(rawData);
+        if (pageMatch.find()) pages = Integer.parseInt(pageMatch.group(1));
+        var charMatch = java.util.regex.Pattern.compile("Characters:\\s*(\\d+)").matcher(rawData);
+        if (charMatch.find()) chars = Integer.parseInt(charMatch.group(1));
+        return "📄PDF文本提取成功｜" + pages + " 页｜" + chars + " 字符";
+    }
+
+    private static String formatStorePdfToVectorResult(String rawData) {
+        if (rawData.startsWith("Error:")) {
+            return "❌文档向量入库失败｜" + rawData.substring(6).trim();
+        }
+        // 提取 Chunks 数量
+        int chunks = 0;
+        var chunkMatch = java.util.regex.Pattern.compile("Chunks:\\s*(\\d+)").matcher(rawData);
+        if (chunkMatch.find()) chunks = Integer.parseInt(chunkMatch.group(1));
+        return "✅文档已切片存入向量库｜" + chunks + " 个分片｜可进行知识库检索";
     }
 
     private static String formatTerminateResult(JSONObject parsed) {

@@ -8,6 +8,8 @@ import com.ry.ryaiagent.agent.router.AgentOrchestrator;
 import com.ry.ryaiagent.agent.router.AgentRouter;
 import com.ry.ryaiagent.app.LoveApp;
 import com.ry.ryaiagent.config.WorkspaceConfig;
+import com.ry.ryaiagent.dto.ChatSseRequest;
+import com.ry.ryaiagent.dto.FileAttachmentDTO;
 import com.ry.ryaiagent.service.SessionService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -20,11 +22,7 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
+import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -86,6 +84,35 @@ public class RouterAgentController {
     private static final String LABEL_GENERAL = "通用助手";
 
     /**
+     * POST /api/router/chat/sse
+     * 智能助手入口（POST 方式，支持 attachments 附件）
+     */
+    @PostMapping(value = "/chat/sse", produces = "text/event-stream;charset=UTF-8")
+    public Flux<ServerSentEvent<String>> routerChatSsePost(@RequestBody ChatSseRequest request) {
+        String message = request.getMessage();
+        String sessionId = request.getSessionId();
+        List<FileAttachmentDTO> attachments = request.getAttachments();
+
+        log.info("Router Agent POST SSE chat request: message='{}', sessionId='{}', attachments={}",
+                message != null ? message.substring(0, Math.min(50, message.length())) : "null",
+                sessionId,
+                attachments != null ? attachments.size() : 0);
+
+        if (message == null || message.trim().isEmpty()) {
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
+                    .build());
+        }
+
+        // 构建带附件提示的用户消息
+        String enrichedMessage = buildMessageWithAttachments(message, attachments, sessionId);
+
+        // 复用 GET 路由逻辑
+        return routerChatSseInternal(enrichedMessage, sessionId);
+    }
+
+    /**
      * GET /api/router/chat/sse
      * 智能助手入口：自动路由到对应专家 Agent
      */
@@ -103,6 +130,17 @@ public class RouterAgentController {
                     .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
                     .build());
         }
+
+        return routerChatSseInternal(message, sessionId);
+    }
+
+    /**
+     * 统一内部路由方法（GET/POST 共用）
+     */
+    private Flux<ServerSentEvent<String>> routerChatSseInternal(String message, String sessionId) {
+
+        log.info("Router internal: routing message='{}'",
+                message.substring(0, Math.min(30, message.length())));
 
         // ① 意图识别
         String routeTag = agentRouter.route(message);
@@ -421,5 +459,28 @@ public class RouterAgentController {
             log.warn("Failed to resolve userId for session {}: {}", sessionId, e.getMessage());
             return WorkspaceConfig.DEFAULT_USER_ID;
         }
+    }
+
+    /**
+     * 构建带附件提示的用户消息
+     * 当存在 PDF 附件时，提示 Agent 优先调用 parsePdfText → storePdfToVector 流程
+     */
+    private String buildMessageWithAttachments(String message, List<FileAttachmentDTO> attachments, String sessionId) {
+        if (attachments == null || attachments.isEmpty()) {
+            return message;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("[用户已上传以下PDF文档，请优先执行解析入库流程：parsePdfText(filePath) → storePdfToVector(documentText, sourceName, sessionId)]\n\n");
+
+        for (FileAttachmentDTO att : attachments) {
+            sb.append("- 文件名: ").append(att.getSourceName())
+              .append(" | 服务器路径: ").append(att.getFilePath()).append("\n");
+        }
+
+        sb.append("\n当前会话 sessionId: ").append(sessionId != null ? sessionId : "unknown");
+        sb.append("\n\n用户问题: ").append(message);
+
+        return sb.toString();
     }
 }

@@ -11,7 +11,7 @@ const request = axios.create({
   timeout: 60000
 })
 
-// 封装SSE连接
+// 封装SSE连接（GET 方式，使用 EventSource）
 export const connectSSE = (url, params, onMessage, onError) => {
   // 构建带参数的URL
   const queryString = Object.keys(params)
@@ -43,6 +43,87 @@ export const connectSSE = (url, params, onMessage, onError) => {
   
   // 返回eventSource实例，以便后续可以关闭连接
   return eventSource
+}
+
+// 封装SSE连接（POST 方式，使用 fetch + ReadableStream，支持请求体）
+export const connectSSEPost = (url, body, onMessage, onError) => {
+  const fullUrl = `${API_BASE_URL}${url}`
+
+  const controller = new AbortController()
+
+  // 返回一个兼容 EventSource 接口的对象（支持 close()）
+  const sseHandle = {
+    _controller: controller,
+    _reader: null,
+    close() {
+      controller.abort()
+      if (this._reader) {
+        this._reader.cancel().catch(() => {})
+      }
+    }
+  }
+
+  fetch(fullUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Accept': 'text/event-stream',
+    },
+    body: JSON.stringify(body),
+    signal: controller.signal,
+  })
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(`HTTP ${response.status}: ${response.statusText}`)
+      }
+
+      const reader = response.body.getReader()
+      sseHandle._reader = reader
+      const decoder = new TextDecoder()
+      let buffer = ''
+
+      const processChunk = () => {
+        reader.read().then(({ done, value }) => {
+          if (done) {
+            // 流结束
+            return
+          }
+
+          buffer += decoder.decode(value, { stream: true })
+
+          // 按 SSE 协议解析：双换行分隔事件
+          const events = buffer.split('\n\n')
+          buffer = events.pop() // 最后一部分可能不完整，保留
+
+          for (const eventText of events) {
+            if (!eventText.trim()) continue
+            for (const line of eventText.split('\n')) {
+              if (line.startsWith('data:')) {
+                const data = line.substring(5).trim()
+                if (data && onMessage) {
+                  onMessage(data)
+                }
+              }
+            }
+          }
+
+          processChunk()
+        }).catch(err => {
+          if (err.name !== 'AbortError' && onError) {
+            onError(err)
+          }
+        })
+      }
+
+      processChunk()
+    })
+    .catch(err => {
+      if (err.name !== 'AbortError' && onError) {
+        onError(err)
+      }
+    })
+
+  return sseHandle
 }
 
 // ==================== 会话管理接口 ====================
@@ -126,4 +207,5 @@ export default {
   chatWithCodeCraftsman,
   uploadAcademicPDF,
   uploadCodeFile,
+  connectSSEPost,
 }

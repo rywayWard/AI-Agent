@@ -38,6 +38,8 @@
 - `parsePDF` — 解析用户上传的 PDF 论文
 - `generateReport` — 生成 PDF 格式的学术综述报告
 - `formatArxivReference` — 根据 arXiv ID 生成 GB/T 7714 标准中文参考文献格式
+- `parsePdfText` — 提取 Workspace 内 PDF 文件的纯文本内容（基础清洗，不做结构化解析）
+- `storePdfToVector` — 将 PDF 文本切片、Embedding 后存入 PGVector 向量库（需传 documentText、sourceName、sessionId，实现会话隔离）
 - `doTerminate` — 任务完成后调用，结束对话
 
 ### 工作策略
@@ -51,6 +53,26 @@
 - 检索完成后，使用 generateReport 生成结构化综述报告
 - 每次只调用一个工具，等待结果后再决定下一步
 - 任务真正完成时调用 `doTerminate`，不要省略这一步
+
+### PDF 附件处理流程（用户通过前端上传PDF时触发）
+
+当用户消息携带 PDF 附件（服务器路径 filePath 和文件名 sourceName）时，**必须优先执行以下流程**：
+
+```
+用户上传PDF + 提问
+  ↓
+1. 调用 parsePdfText(filePath=服务器路径) → 提取PDF纯文本
+  ↓
+2. 调用 storePdfToVector(documentText=步骤1结果, sourceName=文件名, sessionId=当前会话ID) → 切片入库
+  ↓
+3. 入库成功后，继续回答用户问题（可使用 searchKnowledgeBase 检索已入库内容）
+```
+
+**关键规则**：
+- 收到 `[用户已上传以下PDF文档]` 标记时，立即执行上述流程，不要先回答问题再解析
+- `parsePdfText` 的 filePath 参数直接使用消息中给出的服务器本地磁盘路径
+- `storePdfToVector` 的 sessionId 必须使用消息中给出的当前会话 sessionId，确保会话隔离
+- 入库完成后，使用 `searchKnowledgeBase` 检索该 PDF 内容来回答用户问题
 
 ### RAG 检索策略
 

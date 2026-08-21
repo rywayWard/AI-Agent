@@ -1,6 +1,8 @@
 package com.ry.ryaiagent.agent.code;
 
 import com.ry.ryaiagent.config.WorkspaceConfig;
+import com.ry.ryaiagent.skill.PdfParseSkill;
+import com.ry.ryaiagent.skill.PdfVectorStoreSkill;
 import com.ry.ryaiagent.skill.ReferenceFormatSkill;
 import com.ry.ryaiagent.tool.CodeExecutionTool;
 import com.ry.ryaiagent.tool.FileReadTool;
@@ -73,10 +75,14 @@ public class CodeCraftsmanConfig {
 
     private final WorkspaceConfig workspaceConfig;
     private final ReferenceFormatSkill referenceFormatSkill;
+    private final PdfParseSkill pdfParseSkill;
+    private final PdfVectorStoreSkill pdfVectorStoreSkill;
 
-    public CodeCraftsmanConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill) {
+    public CodeCraftsmanConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill, PdfParseSkill pdfParseSkill, PdfVectorStoreSkill pdfVectorStoreSkill) {
         this.workspaceConfig = workspaceConfig;
         this.referenceFormatSkill = referenceFormatSkill;
+        this.pdfParseSkill = pdfParseSkill;
+        this.pdfVectorStoreSkill = pdfVectorStoreSkill;
     }
 
     /**
@@ -118,6 +124,8 @@ public class CodeCraftsmanConfig {
             java.util.Collections.addAll(toolList, ToolCallbacks.from(new WebSearchTool(searchApiKey)));
         }
         java.util.Collections.addAll(toolList, ToolCallbacks.from(referenceFormatSkill));
+        java.util.Collections.addAll(toolList, ToolCallbacks.from(pdfParseSkill));
+        java.util.Collections.addAll(toolList, ToolCallbacks.from(pdfVectorStoreSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
         log.debug("Code Craftsman tools created for userId={}: fileRead={}, fileWrite={}, codeExecution={}, webSearch={}",

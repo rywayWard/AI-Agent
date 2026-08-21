@@ -115,13 +115,15 @@ public class AcademicResearcherAgent extends ToolCallAgent {
         this.setSystemPrompt(BILINGUAL_ENFORCEMENT + systemPrompt);
         this.setNextStepPrompt("""
                 Analyze the current research task and decide the next action:
-                1. If you need to search local literature, use searchKnowledgeBase
+                1. If you need to search local literature, use searchKnowledgeBase (provide sessionId if you want session-isolated results)
                 2. If local results are insufficient, use searchPapers to search arXiv/PubMed/OpenAlex
                 3. If you need to parse an uploaded PDF paper, use parsePDF
-                4. If the user requests a PDF report, use generateReport (only for PDF)
-                5. If the user wants to format an arXiv paper reference in GB/T 7714 standard, use formatArxivReference
-                6. If the user requests JSON / code / Markdown output, output it directly in your final reply (do NOT call generateReport)
-                7. If the task is complete, use doTerminate
+                4. If you need to extract plain text from a workspace PDF file, use parsePdfText
+                5. After parsePdfText, use storePdfToVector to split text into chunks, embed, and store into the knowledge base (pass documentText, sourceName=filename, sessionId)
+                6. If the user requests a PDF report, use generateReport (only for PDF)
+                7. If the user wants to format an arXiv paper reference in GB/T 7714 standard, use formatArxivReference
+                8. If the user requests JSON / code / Markdown output, output it directly in your final reply (do NOT call generateReport)
+                9. If the task is complete, use doTerminate
                 Note: searchPapers results are automatically cached to local knowledge base.
                 Always explain your reasoning before taking action. Ensure all claims are backed by citations.
                 IMPORTANT: Before calling doTerminate, if you mentioned you would output X, Y, Z, you MUST include the full X, Y, Z content in your final reply. Never "announce without executing".

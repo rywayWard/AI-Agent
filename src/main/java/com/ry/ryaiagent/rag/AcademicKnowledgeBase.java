@@ -48,15 +48,37 @@ public class AcademicKnowledgeBase {
      * @return 检索到的文档片段列表
      */
     public List<Map<String, Object>> search(String query, int topK, double similarityThreshold) {
-        log.info("Searching academic knowledge base: query='{}', topK={}, threshold={}", query, topK, similarityThreshold);
+        return search(query, topK, similarityThreshold, null);
+    }
+
+    /**
+     * 检索学术知识库（支持 sessionId 过滤）
+     * 当 sessionId 非空时，仅返回该会话上传的文档；为空时返回全部（兼容旧逻辑）
+     *
+     * @param query               查询文本
+     * @param topK                返回最相关的 K 个结果
+     * @param similarityThreshold 相似度阈值（0.0-1.0）
+     * @param sessionId           会话 ID（可选，非空时做会话隔离过滤）
+     * @return 检索到的文档片段列表
+     */
+    public List<Map<String, Object>> search(String query, int topK, double similarityThreshold, String sessionId) {
+        log.info("Searching academic knowledge base: query='{}', topK={}, threshold={}, sessionId={}", query, topK, similarityThreshold, sessionId);
 
         try {
-            SearchRequest searchRequest = SearchRequest.builder()
+            SearchRequest.Builder requestBuilder = SearchRequest.builder()
                     .query(query)
                     .topK(topK)
-                    .similarityThreshold(similarityThreshold)
-                    .build();
+                    .similarityThreshold(similarityThreshold);
 
+            // sessionId 过滤：仅检索该会话上传的文档
+            if (sessionId != null && !sessionId.isBlank()) {
+                FilterExpressionBuilder filterBuilder = new FilterExpressionBuilder();
+                requestBuilder.filterExpression(
+                        filterBuilder.eq("sessionId", sessionId.trim()).build()
+                );
+            }
+
+            SearchRequest searchRequest = requestBuilder.build();
             List<Document> results = academicVectorStore.similaritySearch(searchRequest);
 
             List<Map<String, Object>> documents = new ArrayList<>();
@@ -190,6 +212,31 @@ public class AcademicKnowledgeBase {
         } catch (Exception e) {
             log.warn("Failed to delete existing chunks for paperId={}: {}", paperId, e.getMessage());
         }
+    }
+
+    /**
+     * 按 sourceName + sessionId 删除已有文档（PDF 上传幂等入库前清理）
+     */
+    public void deleteBySourceAndSession(String sourceName, String sessionId) {
+        try {
+            int deleted = jdbcTemplate.update(
+                    "DELETE FROM academic_vectors WHERE metadata->>'sourceName' = ? AND metadata->>'sessionId' = ?",
+                    sourceName, sessionId
+            );
+            if (deleted > 0) {
+                log.info("Deleted {} existing chunks for sourceName={}, sessionId={}", deleted, sourceName, sessionId);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to delete existing chunks for sourceName={}, sessionId={}: {}", sourceName, sessionId, e.getMessage());
+        }
+    }
+
+    /**
+     * 批量添加文档到向量库（供 Skill 调用）
+     */
+    public void addDocuments(List<Document> documents) {
+        academicVectorStore.add(documents);
+        log.info("Added {} documents to academic vector store", documents.size());
     }
 
     /**

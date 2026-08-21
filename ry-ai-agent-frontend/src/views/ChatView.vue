@@ -7,7 +7,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ChatWindow from '@/components/chat/ChatWindow.vue'
 import ChatInput from '@/components/chat/ChatInput.vue'
-import { connectSSE, uploadCodeFile, uploadAcademicPDF, createSession, getSessionMessages, updateSessionTitle } from '@/api'
+import { connectSSE, connectSSEPost, createSession, getSessionMessages, updateSessionTitle } from '@/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -174,23 +174,9 @@ const addAssistantMessage = () => {
   return messages.value[messages.value.length - 1]
 }
 
-// 已上传文件列表
+// 已上传文件列表（保留字段，当前由 ChatInput 直接上传到 /api/workspace/upload，
+// 父组件 handleSend 读取 selectedFiles 元数据发送，无需此处再处理）
 const uploadedFiles = ref([])
-
-// 处理文件上传
-const handleUpload = async (files) => {
-  for (const file of files) {
-    try {
-      const isScholar = agentType.value === 'scholar'
-      const res = isScholar ? await uploadAcademicPDF(file) : await uploadCodeFile(file)
-      if (res.data && res.data.success) {
-        console.log('文件上传到后端成功:', res.data.filePath)
-      }
-    } catch (e) {
-      console.error('上传到后端失败:', e)
-    }
-  }
-}
 
 // 确保有 sessionId，没有则创建
 const ensureSession = async () => {
@@ -235,9 +221,16 @@ const handleSend = async (content, files = []) => {
 
   const sid = await ensureSession()
 
+  // 提取 PDF 附件元数据（filePath + sourceName）
+  const pdfAttachments = files
+    .filter(f => f.filePath && f.sourceName)
+    .map(f => ({ filePath: f.filePath, sourceName: f.sourceName }))
+
   let message = content
-  if (files.length > 0 && currentAgent.value.isJson) {
-    const fileList = files.map(f =>
+  // 非PDF代码文件仍然拼接内容
+  const codeFiles = files.filter(f => !f.filePath)
+  if (codeFiles.length > 0 && currentAgent.value.isJson) {
+    const fileList = codeFiles.map(f =>
       `已上传文件: ${f.name}\n文件内容如下:\n\`\`\`\n${f.content}\n\`\`\``
     ).join('\n\n')
     message = `${fileList}\n\n用户需求: ${content}`
@@ -253,58 +246,85 @@ const handleSend = async (content, files = []) => {
 
   isStreaming.value = true
 
-  // 构建 SSE 参数
-  const params = { message }
-  if (currentAgent.value.useChatId) {
-    params.chatId = chatId.value
-  }
-  if (sid) {
-    params.sessionId = sid
-  }
-
-  // 连接 SSE
-  currentEventSource = connectSSE(
-    currentAgent.value.apiPath,
-    params,
-    (rawData) => {
-      if (currentAgent.value.isJson) {
-        // ═══ isJson=true：解析 JSON 事件 ═══
-        try {
-          const event = JSON.parse(rawData)
-          handleAgentEvent(event, aiMsg)
-        } catch (e) {
-          // SSE 流碎片导致 JSON 解析失败，静默忽略
-          console.warn('SSE JSON parse error (fragment?), skipping:', e.message)
-        }
-      } else {
-        // ═══ isJson=false：恋爱大师纯文本流式 ═══
-        if (rawData === '[DONE]') {
-          aiMsg.isStreaming = false
-          isStreaming.value = false
-          if (currentEventSource) {
-            currentEventSource.close()
-            currentEventSource = null
-          }
-          // 通知侧边栏刷新标题
-          setTimeout(() => {
-            window.dispatchEvent(new CustomEvent('session-updated'))
-          }, 5000)
-          return
-        }
-        aiMsg.content += rawData
-      }
-    },
-    (error) => {
-      console.error('SSE error:', error)
-      aiMsg.isStreaming = false
-      aiMsg.content += '\n\n⚠️ 连接中断，请重试'
-      isStreaming.value = false
-      if (currentEventSource) {
-        currentEventSource.close()
-        currentEventSource = null
-      }
+  // 如果有 PDF 附件，使用 POST SSE（支持请求体）
+  if (pdfAttachments.length > 0) {
+    const requestBody = {
+      message,
+      sessionId: sid || undefined,
+      attachments: pdfAttachments,
     }
-  )
+
+    currentEventSource = connectSSEPost(
+      currentAgent.value.apiPath,
+      requestBody,
+      (rawData) => {
+        if (currentAgent.value.isJson) {
+          try {
+            const event = JSON.parse(rawData)
+            handleAgentEvent(event, aiMsg)
+          } catch (e) {
+            console.warn('SSE JSON parse error (fragment?), skipping:', e.message)
+          }
+        } else {
+          aiMsg.content += rawData
+        }
+      },
+      (error) => {
+        console.error('SSE POST error:', error)
+        aiMsg.isStreaming = false
+        aiMsg.content += '\n\n⚠️ 连接中断，请重试'
+        isStreaming.value = false
+      }
+    )
+  } else {
+    // 无附件：沿用 GET EventSource
+    const params = { message }
+    if (currentAgent.value.useChatId) {
+      params.chatId = chatId.value
+    }
+    if (sid) {
+      params.sessionId = sid
+    }
+
+    currentEventSource = connectSSE(
+      currentAgent.value.apiPath,
+      params,
+      (rawData) => {
+        if (currentAgent.value.isJson) {
+          try {
+            const event = JSON.parse(rawData)
+            handleAgentEvent(event, aiMsg)
+          } catch (e) {
+            console.warn('SSE JSON parse error (fragment?), skipping:', e.message)
+          }
+        } else {
+          if (rawData === '[DONE]') {
+            aiMsg.isStreaming = false
+            isStreaming.value = false
+            if (currentEventSource) {
+              currentEventSource.close()
+              currentEventSource = null
+            }
+            setTimeout(() => {
+              window.dispatchEvent(new CustomEvent('session-updated'))
+            }, 5000)
+            return
+          }
+          aiMsg.content += rawData
+        }
+      },
+      (error) => {
+        console.error('SSE error:', error)
+        aiMsg.isStreaming = false
+        aiMsg.content += '\n\n⚠️ 连接中断，请重试'
+        isStreaming.value = false
+        if (currentEventSource) {
+          currentEventSource.close()
+          currentEventSource = null
+        }
+      }
+    )
+  }
 }
 
 // ────────────────────── 处理 JSON 格式的 Agent 事件 ──────────────────────
@@ -860,7 +880,6 @@ onUnmounted(() => {
       :accept-files="currentAgent.acceptFiles || ''"
       @send="handleSend"
       @stop="handleStop"
-      @upload="handleUpload"
     />
   </div>
 </template>

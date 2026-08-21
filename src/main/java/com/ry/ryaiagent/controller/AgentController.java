@@ -5,7 +5,9 @@ import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
 import com.ry.ryaiagent.dto.AcademicRequest;
+import com.ry.ryaiagent.dto.ChatSseRequest;
 import com.ry.ryaiagent.dto.CodeRequest;
+import com.ry.ryaiagent.dto.FileAttachmentDTO;
 import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
 import com.ry.ryaiagent.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -220,6 +222,32 @@ public class AgentController {
     }
 
     /**
+     * 代码工匠 Agent SSE 流式接口（POST 方式，支持 attachments 附件）
+     */
+    @Operation(summary = "代码工匠对话（POST SSE，支持附件）", description = "POST方式 + JSON body，支持附件元数据透传")
+    @PostMapping(value = "/code/chat/sse", produces = "text/event-stream;charset=UTF-8")
+    public Flux<ServerSentEvent<String>> chatWithCodeCraftsmanSsePost(@RequestBody ChatSseRequest request) {
+        String message = request.getMessage();
+        String sessionId = request.getSessionId();
+        List<FileAttachmentDTO> attachments = request.getAttachments();
+
+        log.info("Code Craftsman POST SSE: message='{}', sessionId='{}', attachments={}",
+                message != null ? message.substring(0, Math.min(50, message.length())) : "null",
+                sessionId,
+                attachments != null ? attachments.size() : 0);
+
+        if (message == null || message.trim().isEmpty()) {
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
+                    .build());
+        }
+
+        String enrichedMessage = buildMessageWithAttachments(message, attachments, sessionId);
+        return chatWithCodeCraftsmanSseInternal(enrichedMessage, sessionId);
+    }
+
+    /**
      * 代码工匠 Agent SSE 流式接口（GET 方式，兼容前端 EventSource）
      */
     @Operation(summary = "代码工匠对话（GET SSE流式）", description = "GET方式与代码工匠Agent对话，返回标准SSE事件流")
@@ -237,6 +265,13 @@ public class AgentController {
                     .build());
         }
 
+        return chatWithCodeCraftsmanSseInternal(message, sessionId);
+    }
+
+    /**
+     * 代码工匠 Agent SSE 内部方法（GET/POST 共用逻辑）
+     */
+    private Flux<ServerSentEvent<String>> chatWithCodeCraftsmanSseInternal(String message, String sessionId) {
         // 用户消息即时落库
         if (sessionId != null && !sessionId.isEmpty()) {
             try {
@@ -258,7 +293,6 @@ public class AgentController {
         // 加载数据库历史消息，注入 Agent 上下文（跨轮对话记忆）
         loadHistoryMessages(agent, sessionId);
 
-        // 累积完整 AI 回复
         StringBuilder fullResponse = new StringBuilder();
         AtomicReference<Integer> lastStep = new AtomicReference<>(0);
 
@@ -289,11 +323,9 @@ public class AgentController {
                         }
                     }
                 })
-                // ★ 检测 SSE 连接断开（前端点击停止按钮关闭 EventSource），设置 Agent cancelled 标志
                 .doOnCancel(() -> {
                     log.info("CodeCraftsman SSE connection cancelled by client, setting agent cancelled flag");
                     agent.setCancelled(true);
-                    // 保存已有 answer 片段
                     if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
                         try {
                             sessionService.saveMessage(sessionId, "code_craftsman", "assistant",
@@ -425,9 +457,38 @@ public class AgentController {
     }
 
     /**
+     * 学术研究员 Agent SSE 流式接口（POST 方式，支持 attachments 附件）
+     * <p>
+     * 前端用 POST + JSON body 携带 attachments（filePath/sourceName），后端把附件提示 prepend 到 message，
+     * 然后复用 GET 的 chatWithAcademicResearcherSseInternal 逻辑。
+     */
+    @Operation(summary = "学术研究员对话（POST SSE，支持附件）", description = "POST方式 + JSON body，支持 PDF 附件元数据透传")
+    @PostMapping(value = "/academic/chat/sse", produces = "text/event-stream;charset=UTF-8")
+    public Flux<ServerSentEvent<String>> chatWithAcademicResearcherSsePost(@RequestBody ChatSseRequest request) {
+        String message = request.getMessage();
+        String sessionId = request.getSessionId();
+        List<FileAttachmentDTO> attachments = request.getAttachments();
+
+        log.info("Academic Researcher POST SSE: message='{}', sessionId='{}', attachments={}",
+                message != null ? message.substring(0, Math.min(50, message.length())) : "null",
+                sessionId,
+                attachments != null ? attachments.size() : 0);
+
+        if (message == null || message.trim().isEmpty()) {
+            return Flux.just(ServerSentEvent.<String>builder()
+                    .event("error")
+                    .data("{\"type\":\"error\",\"content\":\"Message cannot be empty\",\"step\":0}")
+                    .build());
+        }
+
+        String enrichedMessage = buildMessageWithAttachments(message, attachments, sessionId);
+        return chatWithAcademicResearcherSseInternal(enrichedMessage, sessionId);
+    }
+
+    /**
      * 学术研究员 Agent SSE 流式接口（GET 方式，兼容前端 EventSource）
      */
-    @Operation(summary = "学术研究员对话（GET SSE流式）", description = "GET方式与学术研究员Agent对话，返回标准SSE事件流")
+    @Operation(summary = "学术研究员对话（GET SSE流式）", description = "GET 方式与学术研究员对话，返回标准 SSE 事件流")
     @GetMapping(value = "/academic/chat/sse", produces = "text/event-stream;charset=UTF-8")
     public Flux<ServerSentEvent<String>> chatWithAcademicResearcherSse(
             @RequestParam String message,
@@ -442,6 +503,13 @@ public class AgentController {
                     .build());
         }
 
+        return chatWithAcademicResearcherSseInternal(message, sessionId);
+    }
+
+    /**
+     * 学术研究员 Agent SSE 内部方法（GET/POST 共用逻辑）
+     */
+    private Flux<ServerSentEvent<String>> chatWithAcademicResearcherSseInternal(String message, String sessionId) {
         // 用户消息即时落库
         if (sessionId != null && !sessionId.isEmpty()) {
             try {
@@ -491,11 +559,9 @@ public class AgentController {
                             }
                         }
                     })
-                    // ★ 检测 SSE 连接断开（前端点击停止按钮关闭 EventSource），设置 Agent cancelled 标志
                     .doOnCancel(() -> {
                         log.info("AcademicResearcher SSE connection cancelled by client, setting agent cancelled flag");
                         agent.setCancelled(true);
-                        // 保存已有 answer 片段
                         if (sessionId != null && !sessionId.isEmpty() && fullResponse.length() > 0) {
                             try {
                                 sessionService.saveMessage(sessionId, "academic_researcher", "assistant",
@@ -683,5 +749,28 @@ public class AgentController {
             log.warn("Failed to resolve userId for session {}: {}", sessionId, e.getMessage());
             return WorkspaceConfig.DEFAULT_USER_ID;
         }
+    }
+
+    /**
+     * 构建带附件提示的用户消息
+     * 当存在 PDF 附件时，提示 Agent 优先调用 parsePdfText → storePdfToVector 流程
+     */
+    private String buildMessageWithAttachments(String message, List<FileAttachmentDTO> attachments, String sessionId) {
+        if (attachments == null || attachments.isEmpty()) {
+            return message;
+        }
+
+        StringBuilder sb = new StringBuilder();
+        sb.append("[用户已上传以下PDF文档，请优先执行解析入库流程：parsePdfText(filePath) → storePdfToVector(documentText, sourceName, sessionId)]\n\n");
+
+        for (FileAttachmentDTO att : attachments) {
+            sb.append("- 文件名: ").append(att.getSourceName())
+              .append(" | 服务器路径: ").append(att.getFilePath()).append("\n");
+        }
+
+        sb.append("\n当前会话 sessionId: ").append(sessionId != null ? sessionId : "unknown");
+        sb.append("\n\n用户问题: ").append(message);
+
+        return sb.toString();
     }
 }

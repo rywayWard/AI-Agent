@@ -33,9 +33,11 @@ public class KnowledgeBaseSearchTool {
             + "Uses vector similarity search with configurable top-K and similarity threshold. "
             + "Returns document fragments with metadata (title, authors, year, evidence level). "
             + "The knowledge base is automatically populated with search results from searchPapers. "
-            + "Search the knowledge base FIRST before using external search tools.")
+            + "Search the knowledge base FIRST before using external search tools. "
+            + "When sessionId is provided, only documents uploaded in that session are returned (session isolation).")
     public String searchKnowledgeBase(
             @ToolParam(description = "Search query, e.g. 'transformer self-attention mechanism'") String query,
+            @ToolParam(description = "Session ID for session-isolated search. When provided, only documents from this session are returned.", required = false) String sessionId,
             @ToolParam(description = "Top-K results, default 5, max 20", required = false) Integer topK,
             @ToolParam(description = "Similarity threshold (0.0-1.0), default 0.7", required = false) Double similarityThreshold
     ) {
@@ -43,10 +45,10 @@ public class KnowledgeBaseSearchTool {
         double threshold = (similarityThreshold != null && similarityThreshold > 0 && similarityThreshold <= 1.0)
                 ? similarityThreshold : defaultSimilarityThreshold;
 
-        log.info("Searching knowledge base: query='{}', topK={}, threshold={}", query, k, threshold);
+        log.info("Searching knowledge base: query='{}', topK={}, threshold={}, sessionId={}", query, k, threshold, sessionId);
 
         try {
-            List<Map<String, Object>> results = knowledgeBase.search(query, k, threshold);
+            List<Map<String, Object>> results = knowledgeBase.search(query, k, threshold, sessionId);
 
             Map<String, Object> response = new HashMap<>();
             response.put("documents", results);

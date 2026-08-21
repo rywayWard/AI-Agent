@@ -2,6 +2,12 @@
 <!-- Notion/LifeOS 风格输入框：自适应高度 + 发送/停止按钮 + 文件上传 + 快捷键 -->
 <script setup>
 import { ref, nextTick } from 'vue'
+import axios from 'axios'
+
+// 根据环境变量设置 API 基础 URL
+const API_BASE_URL = process.env.NODE_ENV === 'production'
+  ? '/api'
+  : 'http://localhost:8123/api'
 
 const props = defineProps({
   isStreaming: {
@@ -29,9 +35,10 @@ const emit = defineEmits(['send', 'stop', 'upload'])
 const inputText = ref('')
 const textareaRef = ref(null)
 const fileInputRef = ref(null)
-// 已选文件（含名称和内容，同步读取）
+// 已选文件（上传成功后包含 filePath/sourceName 元数据）
 const selectedFiles = ref([])
 const isUploading = ref(false)
+const uploadError = ref('')
 
 // 自适应高度
 const adjustHeight = async () => {
@@ -46,9 +53,15 @@ const adjustHeight = async () => {
 const handleSend = () => {
   const text = inputText.value.trim()
   if (!text || props.isStreaming || isUploading.value) return
-  // 把已选文件信息传给父组件
-  emit('send', text, selectedFiles.value.map(f => ({ name: f.name, content: f.content })))
+  // 把已选文件元数据传给父组件
+  emit('send', text, selectedFiles.value.map(f => ({
+    name: f.name,
+    content: f.content || '',
+    filePath: f.filePath || '',
+    sourceName: f.sourceName || f.name || '',
+  })))
   selectedFiles.value = []
+  uploadError.value = ''
   inputText.value = ''
   nextTick(() => {
     if (textareaRef.value) {
@@ -70,30 +83,54 @@ const handleStop = () => {
   emit('stop')
 }
 
-// 文件选择：同步读取文件内容
+// 文件选择：PDF 走后端上传，代码文件同步读取内容
 const handleFileSelect = async (e) => {
   const files = Array.from(e.target.files)
   if (files.length === 0) return
 
   isUploading.value = true
-  // 读取每个文件的内容
+  uploadError.value = ''
+
   for (const file of files) {
     try {
-      // PDF 等二进制文件只记录文件名，不读取内容
       if (file.name.toLowerCase().endsWith('.pdf')) {
-        selectedFiles.value.push({ name: file.name, content: `[已上传论文: ${file.name}]` })
+        // PDF 文件：上传到后端 /api/workspace/upload
+        const formData = new FormData()
+        formData.append('file', file)
+
+        const res = await axios.post(`${API_BASE_URL}/workspace/upload`, formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+          timeout: 120000,
+        })
+
+        if (res.data && res.data.success) {
+          selectedFiles.value.push({
+            name: file.name,
+            content: `[已上传PDF: ${file.name}]`,
+            filePath: res.data.filePath,
+            sourceName: res.data.fileName,
+          })
+        } else {
+          const errMsg = res.data?.message || '上传失败'
+          uploadError.value = errMsg
+          console.error('PDF上传失败:', errMsg)
+        }
       } else {
+        // 代码文件：同步读取内容
         const text = await file.text()
         selectedFiles.value.push({ name: file.name, content: text })
       }
     } catch (err) {
-      console.error('读取文件失败:', file.name, err)
+      const errMsg = err.response?.data?.message || err.message || '上传失败'
+      uploadError.value = errMsg
+      console.error('文件处理失败:', file.name, err)
     }
   }
+
   isUploading.value = false
 
-  // 异步通知父组件上传到后端（不阻塞发送）
-  emit('upload', files)
+  // PDF 已通过 /api/workspace/upload 上传并写入 selectedFiles（含 filePath/sourceName 元数据），
+  // 父组件的 handleSend 会读取 selectedFiles 并通过 attachments 字段传给后端，无需再次上传。
   // 清空 input 以便重复选择同一文件
   e.target.value = ''
 }
@@ -101,6 +138,12 @@ const handleFileSelect = async (e) => {
 // 移除已选文件
 const removeFile = (index) => {
   selectedFiles.value.splice(index, 1)
+  uploadError.value = ''
+}
+
+// 关闭上传错误提示
+const dismissUploadError = () => {
+  uploadError.value = ''
 }
 </script>
 
@@ -115,15 +158,24 @@ const removeFile = (index) => {
       </div>
     </div>
 
+    <!-- 上传失败提示 -->
+    <div v-if="uploadError" class="chat-input__upload-error">
+      <span>⚠️ 上传失败：{{ uploadError }}</span>
+      <button class="error-dismiss" @click="dismissUploadError">✕</button>
+    </div>
+
     <div class="chat-input__wrapper">
       <!-- 文件上传按钮 -->
       <button
         v-if="showUpload && !isStreaming"
         class="chat-input__btn chat-input__btn--upload"
-        title="上传代码文件"
-        @click="fileInputRef?.click()"
+        :class="{ 'is-uploading': isUploading }"
+        :disabled="isUploading"
+        :title="isUploading ? '上传中...' : '上传PDF文件'"
+        @click="!isUploading && fileInputRef?.click()"
       >
-        <span class="upload-icon">📎</span>
+        <span v-if="isUploading" class="upload-spinner">⏳</span>
+        <span v-else class="upload-icon">📎</span>
       </button>
       <input
         ref="fileInputRef"
@@ -139,7 +191,7 @@ const removeFile = (index) => {
         v-model="inputText"
         class="chat-input__textarea"
         :placeholder="placeholder"
-        :disabled="isStreaming"
+        :disabled="isStreaming || isUploading"
         rows="1"
         @input="adjustHeight"
         @keydown="handleKeydown"
@@ -156,7 +208,7 @@ const removeFile = (index) => {
         <button
           v-else
           class="chat-input__btn chat-input__btn--send"
-          :disabled="!inputText.trim()"
+          :disabled="!inputText.trim() || isUploading"
           title="发送消息"
           @click="handleSend"
         >
@@ -268,12 +320,49 @@ const removeFile = (index) => {
   color: var(--color-text-tertiary);
   border: 1px solid var(--color-border-light);
 }
-.chat-input__btn--upload:hover {
+.chat-input__btn--upload:hover:not(:disabled) {
   background: var(--color-bg-hover);
   color: var(--color-primary);
   border-color: var(--color-primary);
 }
+.chat-input__btn--upload.is-uploading {
+  opacity: 0.6;
+  cursor: wait;
+}
+.chat-input__btn--upload:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 .upload-icon { font-size: var(--text-md); }
+.upload-spinner { font-size: var(--text-md); animation: spin 1s linear infinite; }
+
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+/* ── 上传错误提示 ── */
+.chat-input__upload-error {
+  max-width: 780px;
+  margin: 0 auto var(--space-2);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--color-danger-bg, #fef2f2);
+  border: 1px solid var(--color-danger-light, #fecaca);
+  font-size: var(--text-xs);
+  color: var(--color-danger, #ef4444);
+}
+.error-dismiss {
+  background: none;
+  border: none;
+  color: var(--color-danger);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  padding: 0 2px;
+  opacity: 0.6;
+}
+.error-dismiss:hover { opacity: 1; }
 
 .chat-input__btn--send { background: var(--color-primary); color: var(--color-text-inverse); }
 .chat-input__btn--send:hover:not(:disabled) { background: var(--color-primary-dark); }
