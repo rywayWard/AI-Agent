@@ -93,9 +93,11 @@ public abstract class ToolCallAgent extends ReActAgent {
             log.info("{} selected {} tools", getName(), toolCallList.size());
 
             // 5、推送 tool_call 事件（每个工具调用立刻推送）
+            // SSE 展示层脱敏：filePath 磁盘路径替换为纯文件名，防止服务器目录泄露
             if (!toolCallList.isEmpty()) {
                 for (AssistantMessage.ToolCall toolCall : toolCallList) {
-                    String toolCallInfo = String.format("Tool: %s, Args: %s", toolCall.name(), toolCall.arguments());
+                    String sanitizedArgs = ToolResultFormatter.sanitizeToolCallArgs(toolCall.arguments());
+                    String toolCallInfo = String.format("Tool: %s, Args: %s", toolCall.name(), sanitizedArgs);
                     emitSinkEvent(sink, EVENT_TOOL_CALL, toolCallInfo, stepNumber, toolCall.name());
                     log.info(toolCallInfo);
                 }

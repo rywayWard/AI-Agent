@@ -171,6 +171,69 @@ public class ToolResultFormatter {
         return "✅文档已切片存入向量库｜" + chunks + " 个分片｜可进行知识库检索";
     }
 
+    /**
+     * SSE 工具调用参数路径脱敏
+     * 将 filePath 字段的完整磁盘路径替换为纯文件名，防止服务器目录结构泄露到前端
+     * 仅修改展示层 JSON，不影响实际传给工具的参数
+     *
+     * 识别规则：
+     * - Windows: 以盘符开头，如 D:/ C:\
+     * - Linux/Unix: 以 / 开头的绝对路径
+     *
+     * @param argsJson 工具调用参数 JSON 字符串
+     * @return 脱敏后的 JSON 字符串（filePath 值替换为纯文件名）
+     */
+    public static String sanitizeToolCallArgs(String argsJson) {
+        if (argsJson == null || argsJson.isEmpty()) {
+            return argsJson;
+        }
+        try {
+            JSONObject parsed = JSONUtil.parseObj(argsJson);
+            boolean modified = false;
+            for (String key : parsed.keySet()) {
+                if ("filePath".equals(key)) {
+                    String value = parsed.getStr(key);
+                    if (value != null && isDiskPath(value)) {
+                        // 提取纯文件名：取最后一个 / 或 \ 之后的部分
+                        String fileName = extractFileName(value);
+                        parsed.set(key, fileName);
+                        modified = true;
+                    }
+                }
+            }
+            return modified ? parsed.toString() : argsJson;
+        } catch (Exception e) {
+            // JSON 解析失败，返回原文（不做脱敏，保证不破坏原数据）
+            return argsJson;
+        }
+    }
+
+    /**
+     * 判断是否为磁盘绝对路径
+     * Windows: 匹配 X:/ 或 X:\ 格式
+     * Linux/Unix: 以 / 开头
+     */
+    private static boolean isDiskPath(String path) {
+        if (path == null || path.isEmpty()) return false;
+        // Windows 盘符路径：D:/  C:\ 等
+        if (path.length() >= 3 && Character.isLetter(path.charAt(0)) && path.charAt(1) == ':'
+                && (path.charAt(2) == '/' || path.charAt(2) == '\\')) {
+            return true;
+        }
+        // Unix 绝对路径
+        return path.startsWith("/");
+    }
+
+    /**
+     * 从完整路径中提取纯文件名
+     */
+    private static String extractFileName(String path) {
+        if (path == null || path.isEmpty()) return path;
+        // 统一处理 / 和 \ 分隔符
+        int lastSep = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+        return lastSep >= 0 ? path.substring(lastSep + 1) : path;
+    }
+
     private static String formatTerminateResult(JSONObject parsed) {
         return parsed.getStr("message", "✅任务结束");
     }

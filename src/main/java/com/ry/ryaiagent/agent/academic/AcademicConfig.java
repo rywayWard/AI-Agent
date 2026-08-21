@@ -2,6 +2,7 @@ package com.ry.ryaiagent.agent.academic;
 
 import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
+import com.ry.ryaiagent.skill.ClearSessionVectorDocsSkill;
 import com.ry.ryaiagent.skill.PdfParseSkill;
 import com.ry.ryaiagent.skill.PdfVectorStoreSkill;
 import com.ry.ryaiagent.skill.ReferenceFormatSkill;
@@ -92,12 +93,16 @@ public class AcademicConfig {
     private final ReferenceFormatSkill referenceFormatSkill;
     private final PdfParseSkill pdfParseSkill;
     private final PdfVectorStoreSkill pdfVectorStoreSkill;
+    private final ClearSessionVectorDocsSkill clearSessionVectorDocsSkill;
 
-    public AcademicConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill, PdfParseSkill pdfParseSkill, PdfVectorStoreSkill pdfVectorStoreSkill) {
+    public AcademicConfig(WorkspaceConfig workspaceConfig, ReferenceFormatSkill referenceFormatSkill,
+                          PdfParseSkill pdfParseSkill, PdfVectorStoreSkill pdfVectorStoreSkill,
+                          ClearSessionVectorDocsSkill clearSessionVectorDocsSkill) {
         this.workspaceConfig = workspaceConfig;
         this.referenceFormatSkill = referenceFormatSkill;
         this.pdfParseSkill = pdfParseSkill;
         this.pdfVectorStoreSkill = pdfVectorStoreSkill;
+        this.clearSessionVectorDocsSkill = clearSessionVectorDocsSkill;
     }
 
     /**
@@ -148,6 +153,7 @@ public class AcademicConfig {
         java.util.Collections.addAll(toolList, ToolCallbacks.from(referenceFormatSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(pdfParseSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(pdfVectorStoreSkill));
+        java.util.Collections.addAll(toolList, ToolCallbacks.from(clearSessionVectorDocsSkill));
         java.util.Collections.addAll(toolList, ToolCallbacks.from(new TerminateTool()));
 
         log.debug("Academic Researcher tools created for userId={}", userId);

@@ -75,6 +75,11 @@ app:
     file-retention-days: 7
     enable-scheduled-clean: true
 
+  # 会话资源清理配置
+  session:
+    clean:
+      enable: true
+
   # 代码工匠 Agent
   code-craftsman:
     workspace-dir: ${app.workspace.base-path}/code-craftsman

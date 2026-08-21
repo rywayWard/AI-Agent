@@ -47,7 +47,10 @@ public class PdfVectorStoreSkill {
             @ToolParam(description = "Document source identifier (e.g. uploaded filename like 'attention-is-all-you-need.pdf')")
             String sourceName,
             @ToolParam(description = "Session ID for knowledge base isolation. Documents stored under this sessionId are only retrievable within the same session.")
-            String sessionId
+            String sessionId,
+            @ToolParam(description = "Server disk file path of the uploaded PDF (optional, for resource cleanup tracking). "
+                    + "Example: 'D:/workspace/default/academic-researcher/uploads/1724248800000_test.pdf'", required = false)
+            String filePath
     ) {
         log.info("PdfVectorStoreSkill: storing PDF to vector, sourceName={}, sessionId={}, textLength={}",
                 sourceName, sessionId, documentText != null ? documentText.length() : 0);
@@ -82,6 +85,9 @@ public class PdfVectorStoreSkill {
             metadata.put("sourceName", sourceName.trim());
             metadata.put("sessionId", sessionId.trim());
             metadata.put("type", "pdf-upload");
+            if (filePath != null && !filePath.isBlank()) {
+                metadata.put("filePath", filePath.trim());
+            }
 
             Document document = new Document(text, metadata);
 
@@ -102,6 +108,9 @@ public class PdfVectorStoreSkill {
                 chunkMeta.put("type", "pdf-upload");
                 chunkMeta.put("chunkIndex", i);
                 chunkMeta.put("totalChunks", chunks.size());
+                if (filePath != null && !filePath.isBlank()) {
+                    chunkMeta.put("filePath", filePath.trim());
+                }
                 // 用反射或重建设置 metadata（Document.metadata 是不可变的，需重建）
                 chunks.set(i, new Document(chunk.getId(), chunk.getText(), chunkMeta));
             }
