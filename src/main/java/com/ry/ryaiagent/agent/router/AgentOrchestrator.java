@@ -6,6 +6,7 @@ import com.ry.ryaiagent.agent.academic.AcademicConfig;
 import com.ry.ryaiagent.agent.academic.AcademicResearcherAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import com.ry.ryaiagent.service.SessionService;
 import com.ry.ryaiagent.tools.TerminateTool;
 import jakarta.annotation.Resource;
@@ -58,9 +59,9 @@ public class AgentOrchestrator {
 
     private final SessionService sessionService;
 
-    /** MCP 工具提供者（由 spring-ai-starter-mcp-client 自动注入，包含 amap-maps 等工具） */
-    @Resource
-    private ToolCallbackProvider mcpToolCallbackProvider;
+    /** MCP 工具提供者（由 spring-ai-starter-mcp-client 自动注入，包含 amap-maps 等工具）
+     *  使用 ObjectProvider 实现容错：MCP 服务不可用时返回 null，不影响应用启动 */
+    private final ObjectProvider<ToolCallbackProvider> mcpToolCallbackProviderProvider;
 
     @Value("${app.yu-manus.max-steps:5}")
     private int yuManusMaxSteps;
@@ -72,11 +73,13 @@ public class AgentOrchestrator {
             SessionService sessionService,
             @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
             @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
-            ObjectProvider<AcademicConfig> academicConfigProvider) {
+            ObjectProvider<AcademicConfig> academicConfigProvider,
+            ObjectProvider<ToolCallbackProvider> mcpToolCallbackProviderProvider) {
         this.sessionService = sessionService;
         this.academicResearcherToolsProvider = academicResearcherToolsProvider;
         this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
         this.academicConfigProvider = academicConfigProvider;
+        this.mcpToolCallbackProviderProvider = mcpToolCallbackProviderProvider;
     }
 
     /**
@@ -172,6 +175,7 @@ public class AgentOrchestrator {
         tools.addAll(List.of(ToolCallbacks.from(new TerminateTool())));
 
         // 2. 高德地图 MCP 工具（仅 YuManusAgent 加载，严格隔离）
+        ToolCallbackProvider mcpToolCallbackProvider = mcpToolCallbackProviderProvider.getIfAvailable();
         if (mcpToolCallbackProvider != null) {
             try {
                 ToolCallback[] mcpTools = mcpToolCallbackProvider.getToolCallbacks();
@@ -221,7 +225,7 @@ public class AgentOrchestrator {
             log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
             return Flux.just(ServerSentEvent.<String>builder()
                     .event("message")
-                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\",\"step\":0}")
+                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用\",\"step\":0}")
                     .build());
         }
 

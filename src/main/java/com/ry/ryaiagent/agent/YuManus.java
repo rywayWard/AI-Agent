@@ -3,6 +3,7 @@ package com.ry.ryaiagent.agent;
 
 import com.ry.ryaiagent.advisor.MyLoggerAdvisor;
 import com.ry.ryaiagent.agent.model.AgentState;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import cn.hutool.core.util.StrUtil;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -101,7 +102,7 @@ public class YuManus extends ToolCallAgent {
                 emitSinkEvent(sink, EVENT_DONE, "Task completed", getCurrentStep());
             } catch (Exception e) {
                 setState(AgentState.ERROR);
-                emitSinkEvent(sink, EVENT_ERROR, "Execution error: " + e.getMessage(), getCurrentStep());
+                emitSinkEvent(sink, EVENT_ERROR, "Execution error: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "执行异常"), getCurrentStep());
             } finally {
                 this.cleanup();
                 sink.complete();

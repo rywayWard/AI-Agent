@@ -9,6 +9,7 @@ import com.ry.ryaiagent.dto.ChatSseRequest;
 import com.ry.ryaiagent.dto.CodeRequest;
 import com.ry.ryaiagent.dto.FileAttachmentDTO;
 import com.ry.ryaiagent.rag.AcademicKnowledgeBase;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import com.ry.ryaiagent.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -136,7 +137,7 @@ public class AgentController {
         } catch (IOException e) {
             log.error("文件上传失败: {}", e.getMessage());
             result.put("success", false);
-            result.put("message", "上传失败: " + e.getMessage());
+            result.put("message", "上传失败: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "文件写入异常"));
             return result;
         }
     }
@@ -452,7 +453,7 @@ public class AgentController {
                     });
         } catch (Exception e) {
             log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
-            return Flux.just("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\",\"step\":0}");
+            return Flux.just("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用\",\"step\":0}");
         }
     }
 
@@ -577,7 +578,7 @@ public class AgentController {
             log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
             return Flux.just(ServerSentEvent.<String>builder()
                     .event("error")
-                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\"}")
+                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用\"}")
                     .build());
         }
     }
@@ -613,7 +614,7 @@ public class AgentController {
         } catch (Exception e) {
             log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
             try {
-                sseEmitter.send("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\"}");
+                sseEmitter.send("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用\"}");
             } catch (Exception ignored) {}
             sseEmitter.complete();
         }
@@ -669,7 +670,7 @@ public class AgentController {
         } catch (IOException e) {
             log.error("学术论文上传失败: {}", e.getMessage());
             result.put("success", false);
-            result.put("message", "上传失败: " + e.getMessage());
+            result.put("message", "上传失败: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "文件写入异常"));
             return result;
         }
     }
@@ -691,7 +692,7 @@ public class AgentController {
         } catch (Exception e) {
             log.warn("Failed to get academic stats: {}", e.getMessage());
             Map<String, Object> result = new HashMap<>();
-            result.put("error", "Database connection failed: " + e.getMessage());
+            result.put("error", "Database connection failed");
             return result;
         }
     }

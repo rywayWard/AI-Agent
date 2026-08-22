@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import com.ry.ryaiagent.advisor.MyLoggerAdvisor;
 import com.ry.ryaiagent.agent.model.AgentState;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
@@ -120,7 +121,7 @@ public class YuManusAgent extends ToolCallAgent {
                             shouldAct = thinkForStream(sink, stepNumber);
                         } catch (Exception e) {
                             log.error("YuManusAgent think error at step {}: {}", stepNumber, e.getMessage());
-                            emitSinkEvent(sink, EVENT_ERROR, "Think error: " + e.getMessage(), stepNumber);
+                            emitSinkEvent(sink, EVENT_ERROR, "Think error: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "思考阶段异常"), stepNumber);
                             break;
                         }
 
@@ -132,7 +133,7 @@ public class YuManusAgent extends ToolCallAgent {
                             if (getState() == AgentState.FINISHED) break;
                         } catch (Exception e) {
                             log.error("YuManusAgent act error at step {}: {}", stepNumber, e.getMessage());
-                            emitSinkEvent(sink, EVENT_ERROR, "Act error: " + e.getMessage(), stepNumber);
+                            emitSinkEvent(sink, EVENT_ERROR, "Act error: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "执行阶段异常"), stepNumber);
                             break;
                         }
                     }
@@ -155,7 +156,7 @@ public class YuManusAgent extends ToolCallAgent {
                 } catch (Exception e) {
                     setState(AgentState.ERROR);
                     log.error("YuManusAgent execution error", e);
-                    emitSinkEvent(sink, EVENT_ERROR, "Execution error: " + e.getMessage(), getCurrentStep());
+                    emitSinkEvent(sink, EVENT_ERROR, "Execution error: " + SecurityErrorSanitizer.sanitize(e.getMessage(), "执行异常"), getCurrentStep());
                 } finally {
                     this.cleanup();
                     sink.complete();

@@ -18,6 +18,11 @@ spring:
         max-interval: 10s
     mcp:
       client:
+        # MCP 客户端总开关：设为 false 可跳过 MCP 初始化（高德地图等功能不可用）
+        # 需要高德地图时设为 true，并确保环境变量 AMAP_MAPS_API_KEY 已设置
+        enabled: ${MCP_ENABLED:true}
+        # MCP 客户端通用配置
+        request-timeout: ${MCP_REQUEST_TIMEOUT:60s}
         stdio:
           servers-configuration: classpath:mcp-servers.json
         toolcallback:
@@ -75,6 +80,11 @@ app:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,http://localhost:3001,http://localhost:3002,http://localhost:3003,http://localhost:3004,http://localhost:3005}
       # dev profile 下允许任意 localhost 端口（仅本地生效）
       allow-localhost-pattern: ${CORS_ALLOW_LOCALHOST_PATTERN:true}
+    # Swagger/Knife4j 是否公开访问（生产环境务必设为 false，需认证后才能查看 API 文档）
+    swagger-public: ${SWAGGER_PUBLIC:true}
+    # 速率限制：每用户每分钟最大请求数（防止 Token 费用爆炸，生产环境建议 10~20）
+    rate-limit: ${RATE_LIMIT:30}
+    rate-limit-enabled: ${RATE_LIMIT_ENABLED:true}
   # 通用 Agent 配置
   agent:
     default-max-steps: 10

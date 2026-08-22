@@ -98,7 +98,9 @@ public class FileUploadController {
             log.info("PDF上传成功: userId={}, file={} -> {}", userId, fileName, dest);
 
             result.put("success", true);
-            result.put("filePath", dest.toAbsolutePath().normalize().toString());
+            // 返回 workspace 相对路径（而非服务器绝对路径），防止目录结构泄露
+            String relativePath = "uploads/" + safeFileName;
+            result.put("filePath", relativePath);
             result.put("fileName", fileName);
             return result;
 

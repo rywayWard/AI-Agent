@@ -2,6 +2,7 @@ package com.ry.ryaiagent.config;
 
 import com.ry.ryaiagent.security.JwtAuthenticationEntryPoint;
 import com.ry.ryaiagent.security.JwtAuthenticationFilter;
+import com.ry.ryaiagent.security.RateLimitFilter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -9,6 +10,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -17,6 +19,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import jakarta.servlet.DispatcherType;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -38,12 +41,16 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final JwtAuthenticationEntryPoint jwtAuthenticationEntryPoint;
+    private final RateLimitFilter rateLimitFilter;
 
     @Value("${app.auth.cors.allowed-origins:http://localhost:5173,http://localhost:3000}")
     private List<String> allowedOrigins;
 
     @Value("${app.auth.cors.allow-localhost-pattern:true}")
     private boolean allowLocalhostPattern;
+
+    @Value("${app.auth.swagger-public:true}")
+    private boolean swaggerPublic;
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -63,22 +70,30 @@ public class SecurityConfig {
                         ex.authenticationEntryPoint(jwtAuthenticationEntryPoint))
 
                 // 接口权限
-                .authorizeHttpRequests(auth -> auth
+                .authorizeHttpRequests(auth -> {
+                    auth
+                        // 放行：SSE 异步 dispatch（Tomcat asyncDispatch 回收时 SecurityContext 丢失，必须放行）
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         // 放行：登录 + 注册接口
                         .requestMatchers("/auth/login", "/auth/register", "/auth/status").permitAll()
-                        // 放行：Swagger/Knife4j 文档（仅开发环境，生产环境应关闭 knife4j.enable）
+                        // Swagger/Knife4j：本地开发 permitAll，生产环境需认证
                         .requestMatchers("/doc.html", "/swagger-ui/**", "/v3/api-docs/**",
-                                "/webjars/**", "/swagger-resources/**").permitAll()
+                                "/webjars/**", "/swagger-resources/**")
+                        .access((authentication, context) -> swaggerPublic
+                                ? new AuthorizationDecision(true)
+                                : new AuthorizationDecision(false))
                         // 放行：健康检查
                         .requestMatchers("/actuator/**").permitAll()
                         // 放行：OPTIONS 预检请求
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // 其余接口全部需要认证
-                        .anyRequest().authenticated()
-                )
+                        .anyRequest().authenticated();
+                })
 
                 // JWT 过滤器在 UsernamePasswordAuthenticationFilter 之前
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                // 速率限制过滤器在 JWT 之后（需要知道 userId）
+                .addFilterAfter(rateLimitFilter, JwtAuthenticationFilter.class);
 
         return http.build();
     }

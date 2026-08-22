@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
 import com.ry.ryaiagent.agent.model.AgentState;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import lombok.extern.slf4j.Slf4j;
@@ -115,7 +116,7 @@ public abstract class ToolCallAgent extends ReActAgent {
                 log.info("{} recovered content from previous steps ({} chars)", getName(), recoveryContent.length());
                 getMessageList().add(new AssistantMessage(recoveryContent));
             } else {
-                getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
+                getMessageList().add(new AssistantMessage("处理时遇到了错误：" + SecurityErrorSanitizer.sanitize(e.getMessage(), "服务内部异常")));
             }
             return false;
         }
@@ -216,7 +217,7 @@ public abstract class ToolCallAgent extends ReActAgent {
             }
         } catch (Exception e) {
             log.error(getName() + "的思考过程遇到了问题：" + e.getMessage());
-            getMessageList().add(new AssistantMessage("处理时遇到了错误：" + e.getMessage()));
+            getMessageList().add(new AssistantMessage("处理时遇到了错误：" + SecurityErrorSanitizer.sanitize(e.getMessage(), "服务内部异常")));
             return false;
         }
     }

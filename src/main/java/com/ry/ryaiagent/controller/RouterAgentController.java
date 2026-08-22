@@ -6,6 +6,7 @@ import com.ry.ryaiagent.agent.code.CodeCraftsmanAgent;
 import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
 import com.ry.ryaiagent.agent.router.AgentOrchestrator;
 import com.ry.ryaiagent.agent.router.AgentRouter;
+import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import com.ry.ryaiagent.app.LoveApp;
 import com.ry.ryaiagent.config.WorkspaceConfig;
 import com.ry.ryaiagent.dto.ChatSseRequest;
@@ -337,7 +338,7 @@ public class RouterAgentController {
             log.error("Failed to create Academic Researcher Agent: {}", e.getMessage());
             return Flux.just(ServerSentEvent.<String>builder()
                     .event("error")
-                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用: " + e.getMessage() + "\"}")
+                    .data("{\"type\":\"error\",\"content\":\"学术研究员服务暂不可用\"}")
                     .build());
         }
     }
