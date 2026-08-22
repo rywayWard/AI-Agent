@@ -27,9 +27,9 @@ public class JwtUtil {
             @Value("${app.auth.jwt-expiration:86400000}") long expiration) {
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
-            byte[] padded = new byte[32];
-            System.arraycopy(keyBytes, 0, padded, 0, keyBytes.length);
-            keyBytes = padded;
+            throw new IllegalArgumentException(
+                    "JWT_SECRET 必须至少 32 字节（当前 " + keyBytes.length + " 字节）。"
+                    + "请设置环境变量 JWT_SECRET 为至少 32 字符的随机字符串。");
         }
         this.key = Keys.hmacShaKeyFor(keyBytes);
         this.expiration = expiration;
