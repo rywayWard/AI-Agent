@@ -214,15 +214,7 @@
     </dependencies>
 
     <build>
-        <!-- 排除本地开发配置，防止敏感信息打进 jar -->
-        <resources>
-            <resource>
-                <directory>src/main/resources</directory>
-                <excludes>
-                    <exclude>application-local.yml</exclude>
-                </excludes>
-            </resource>
-        </resources>
+        <!-- application-local.yml 由 .gitignore 管理，云服务器 git clone 后不存在，自然不会进 jar -->
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
