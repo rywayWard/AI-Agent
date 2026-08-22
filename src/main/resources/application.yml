@@ -24,7 +24,15 @@ spring:
         # MCP 客户端通用配置
         request-timeout: ${MCP_REQUEST_TIMEOUT:60s}
         stdio:
-          servers-configuration: classpath:mcp-servers.json
+          # MCP 命令：Windows 默认 npx.cmd，Linux 服务器设环境变量 MCP_NPX_CMD=npx
+          connections:
+            amap-maps:
+              command: ${MCP_NPX_CMD:npx.cmd}
+              args:
+                - -y
+                - "@amap/amap-maps-mcp-server@0.0.8"
+              env:
+                AMAP_MAPS_API_KEY: ${AMAP_MAPS_API_KEY:}
         toolcallback:
           enabled: true
   datasource:
@@ -63,7 +71,7 @@ springdoc:
 
 # Knife4j
 knife4j:
-  enable: true
+  enable: ${SWAGGER_PUBLIC:true}
   setting:
     language: zh_cn
 
