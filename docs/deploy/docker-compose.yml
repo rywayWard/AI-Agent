@@ -58,6 +58,9 @@ services:
       SEARCH_API_KEY: ${SEARCH_API_KEY:-}
       # ---- JVM ----
       JAVA_OPTS: -Xms512m -Xmx1024m
+      # ---- 编码 (修复 Docker 容器默认 POSIX locale 不支持中文路径) ----
+      LANG: C.UTF-8
+      JAVA_TOOL_OPTIONS: -Dfile.encoding=UTF-8
     volumes:
       # Docker socket: 让 app 容器能 docker run 创建沙箱
       - /var/run/docker.sock:/var/run/docker.sock

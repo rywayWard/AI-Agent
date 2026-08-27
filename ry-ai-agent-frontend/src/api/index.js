@@ -12,6 +12,9 @@ const request = axios.create({
   timeout: 60000
 })
 
+// 命名导出 axios 实例（供需要直接调 request.post/put/delete 的组件使用）
+export const http = request
+
 // 请求拦截器：自动附加 JWT Token
 request.interceptors.request.use(
   (config) => {

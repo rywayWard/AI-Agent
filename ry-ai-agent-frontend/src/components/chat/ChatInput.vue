@@ -3,11 +3,10 @@
 <script setup>
 import { ref, nextTick } from 'vue'
 import axios from 'axios'
-
-// 根据环境变量设置 API 基础 URL
-const API_BASE_URL = process.env.NODE_ENV === 'production'
-  ? '/api'
-  : 'http://localhost:8123/api'
+// 直接读 localStorage，避开 @/utils/auth 的模块缓存
+const readToken = () => {
+  try { return localStorage.getItem('ry_ai_token') || '' } catch { return '' }
+}
 
 const props = defineProps({
   isStreaming: {
@@ -98,8 +97,11 @@ const handleFileSelect = async (e) => {
         const formData = new FormData()
         formData.append('file', file)
 
-        const res = await axios.post(`${API_BASE_URL}/workspace/upload`, formData, {
-          headers: { 'Content-Type': 'multipart/form-data' },
+        const apiBase = import.meta.env.PROD ? '/api' : 'http://localhost:8123/api'
+        const token = readToken()
+        console.log('[upload] token prefix:', token.slice(0, 30))
+        const res = await axios.post(`${apiBase}/workspace/upload`, formData, {
+          headers: token ? { 'Authorization': 'Bearer ' + token } : {},
           timeout: 120000,
         })
 

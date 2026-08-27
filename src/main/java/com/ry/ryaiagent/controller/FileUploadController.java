@@ -85,7 +85,13 @@ public class FileUploadController {
             Files.createDirectories(workspace);
 
             // 防止文件名冲突：加时间戳前缀
-            String safeFileName = System.currentTimeMillis() + "_" + fileName;
+            // 存储文件名强制 ASCII：纯英文名保留原名，含中文/非ASCII字符时用 hashCode 替代
+            // 避免 Docker 容器默认 POSIX locale 下中文文件名 InvalidPathException
+            String ext = fileName.substring(fileName.lastIndexOf('.'));
+            String safeBaseName = baseName.matches("^[a-zA-Z0-9_.\\-]+$")
+                    ? baseName
+                    : String.valueOf(Math.abs(baseName.hashCode()));
+            String safeFileName = System.currentTimeMillis() + "_" + safeBaseName + ext;
             Path dest = workspace.resolve(safeFileName);
 
             // 二次校验：确保目标路径在 workspace 内（防路径穿越）
