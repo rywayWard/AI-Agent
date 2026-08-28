@@ -60,6 +60,8 @@ const props = defineProps({
 const scrollContainer = ref(null)
 // 折叠面板状态：key = msg.id + panel-type，value = boolean
 const collapsedPanels = ref({})
+// 下载令牌（从 localStorage 获取，JWT 支持 ?token= 参数传递给下载链接）
+const downloadToken = typeof window !== 'undefined' ? (localStorage.getItem('ry_ai_token') || '') : ''
 
 // 工具名称中文映射（用于实时思考步骤）
 const toolStepMap = {
@@ -420,11 +422,25 @@ const formatToolResultCard = (rawText) => {
 
   // generateReport
   if (toolName === 'generateReport') {
+    // 防御性解析：后端可能被 JSON 双重编码，filePath 可能是 "xxx.pdf"、reports/xxx.pdf、或被引号包裹
+    let filePath = parsed.filePath
+    if (filePath && typeof filePath === 'string') {
+      // 去掉首尾多余的引号（双重 JSON 编码场景）
+      filePath = filePath.replace(/^["']+|["']+$/g, '').trim()
+      // 如果只有文件名（无目录前缀），补充 reports/ 前缀
+      if (filePath && !filePath.includes('/')) {
+        filePath = 'reports/' + filePath
+      }
+    }
+    const downloadUrl = parsed.success && filePath
+      ? `/api/workspace/download?path=${encodeURIComponent(filePath)}&agentType=academic-researcher`
+      : null
     return {
       icon: '📝',
       title: '报告生成',
-      summary: parsed.success ? '📝报告生成成功' : '❌报告生成失败',
+      summary: parsed.success ? `📝报告生成成功｜${filePath || ''}` : '❌报告生成失败',
       details: null,
+      downloadUrl,
     }
   }
 
@@ -659,6 +675,12 @@ onMounted(() => scrollToBottom())
                           <span class="result-card__icon">{{ getToolResultCard(msg, i).icon }}</span>
                           <span class="result-card__summary">{{ getToolResultCard(msg, i).summary }}</span>
                         </div>
+                        <a
+                          v-if="getToolResultCard(msg, i).downloadUrl"
+                          class="result-card__download"
+                          :href="getToolResultCard(msg, i).downloadUrl + '&token=' + downloadToken"
+                          target="_blank"
+                        >📥 下载文件</a>
                         <template v-if="getToolResultCard(msg, i).details">
                           <div
                             v-for="(detail, di) in getToolResultCard(msg, i).details"
@@ -1022,6 +1044,8 @@ onMounted(() => scrollToBottom())
 .tool-call-item, .tool-result-item {
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--color-border-lighter, #f3f4f6);
+  max-height: 400px;
+  overflow-y: auto;
 }
 .tool-call-item:last-child, .tool-result-item:last-child { border-bottom: none; }
 
@@ -1048,6 +1072,27 @@ onMounted(() => scrollToBottom())
   color: var(--color-text-primary);
   line-height: 1.5;
 }
+.result-card__download {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 var(--space-3) var(--space-2);
+  padding: 4px 12px;
+  font-size: var(--text-xs);
+  font-weight: var(--font-medium);
+  color: var(--color-primary);
+  background: var(--color-primary-bg, #eef2ff);
+  border: 1px solid var(--color-border-light);
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  cursor: pointer;
+  transition: all var(--duration-fast) var(--ease-default);
+}
+.result-card__download:hover {
+  background: var(--color-primary);
+  color: var(--color-text-inverse);
+  border-color: var(--color-primary);
+}
 .result-card__detail {
   border-top: 1px solid var(--color-border-lighter, #f3f4f6);
   padding: var(--space-2) var(--space-3);
@@ -1066,7 +1111,7 @@ onMounted(() => scrollToBottom())
   word-break: break-word;
   margin: 0;
   font-family: 'JetBrains Mono', 'Consolas', 'Microsoft YaHei', 'PingFang SC', monospace;
-  max-height: 160px;
+  max-height: 300px;
   overflow-y: auto;
   background: var(--color-bg-surface);
   border-radius: var(--radius-sm);

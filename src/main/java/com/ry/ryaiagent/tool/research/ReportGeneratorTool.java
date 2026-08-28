@@ -118,7 +118,7 @@ public class ReportGeneratorTool {
             long fileSize = Files.size(absolutePath);
             log.info("Report generated: {} ({} bytes)", absolutePath, fileSize);
 
-            return buildResult(true, "OK", absolutePath.getFileName().toString(), 0, fileSize);
+            return buildResult(true, "OK", fileName, 0, fileSize);
 
         } catch (Exception e) {
             log.error("Failed to generate report: {}", e.getMessage());
