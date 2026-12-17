@@ -218,7 +218,8 @@ app:
   # 路由 Agent 配置
   router:
     enabled: true
-    model: qwen-plus
+    model: ${ROUTER_MODEL:qwen-plus}
+    fallback-model: ${ROUTER_FALLBACK_MODEL:}
     temperature: 0.0
 
   # 搜索工具

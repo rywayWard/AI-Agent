@@ -1,12 +1,17 @@
 package com.ry.ryaiagent.agent.router;
 
+import com.alibaba.cloud.ai.dashscope.chat.DashScopeChatOptions;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
-import org.springframework.ai.chat.prompt.Prompt;
-import org.springframework.ai.converter.BeanOutputConverter;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+
+import java.time.Duration;
+import java.util.Locale;
+import java.util.Set;
 
 /**
  * 意图识别路由组件
@@ -17,16 +22,15 @@ import org.springframework.stereotype.Component;
 @Slf4j
 public class AgentRouter {
 
-    private final ChatModel chatModel;
-
-    @Value("${app.router.model:qwen-plus}")
-    private String routerModel;
-
-    @Value("${app.router.temperature:0.0}")
-    private double routerTemperature;
-
-    @Value("${app.router.enabled:true}")
-    private boolean enabled;
+    private static final Set<String> ALLOWED_TAGS = Set.of("code", "academic", "love", "code+academic", "general");
+    private static final int MAX_INPUT_CODE_POINTS = 1000;
+    private final ChatClient chatClient;
+    private final String primaryModel;
+    private final String fallbackModel;
+    private final double temperature;
+    private final boolean enabled;
+    private final CircuitBreaker primaryBreaker = breaker("router-primary");
+    private final CircuitBreaker fallbackBreaker = breaker("router-fallback");
 
     private static final String ROUTER_PROMPT = """
             你是一个意图分类器，根据用户的问题判断应该路由到哪个专家。
@@ -61,64 +65,62 @@ public class AgentRouter {
             可选标签：code、academic、love、code+academic、general
             """;
 
-    public AgentRouter(ChatModel dashscopeChatModel) {
-        this.chatModel = dashscopeChatModel;
+    public AgentRouter(ChatModel dashscopeChatModel,
+                       @Value("${app.router.model:qwen-plus}") String primaryModel,
+                       @Value("${app.router.fallback-model:}") String fallbackModel,
+                       @Value("${app.router.temperature:0.0}") double temperature,
+                       @Value("${app.router.enabled:true}") boolean enabled) {
+        this.chatClient = ChatClient.builder(dashscopeChatModel).build();
+        this.primaryModel = primaryModel.trim();
+        this.fallbackModel = fallbackModel.trim();
+        this.temperature = temperature;
+        this.enabled = enabled;
     }
 
-    /**
-     * 根据用户输入识别意图，返回路由标签
-     * @param userInput 用户输入
-     * @return 路由标签：code / academic / love / general
-     */
+    /** Classify once per available model. Agent/tool execution is outside this fallback. */
     public String route(String userInput) {
-        if (!enabled) {
-            log.info("Router disabled, fallback to general");
-            return "general";
+        if (!enabled || userInput == null || userInput.isBlank()) return "general";
+        int length = userInput.codePointCount(0, userInput.length());
+        String input = length > MAX_INPUT_CODE_POINTS
+                ? userInput.substring(0, userInput.offsetByCodePoints(0, MAX_INPUT_CODE_POINTS))
+                : userInput;
+        String primary = classify(input, primaryModel, primaryBreaker);
+        if (primary != null) return primary;
+        if (!fallbackModel.isEmpty() && !fallbackModel.equals(primaryModel)) {
+            String fallback = classify(input, fallbackModel, fallbackBreaker);
+            if (fallback != null) return fallback;
         }
+        return "general";
+    }
 
-        if (userInput == null || userInput.trim().isEmpty()) {
-            return "general";
-        }
-
+    private String classify(String input, String model, CircuitBreaker circuitBreaker) {
         try {
-            // 截取用户输入前 200 字，避免过长 prompt
-            String truncatedInput = userInput.length() > 200
-                    ? userInput.substring(0, 200) + "..."
-                    : userInput;
-
-            String result = ChatClient.builder(chatModel)
-                    .build()
-                    .prompt()
-                    .system(ROUTER_PROMPT)
-                    .user(truncatedInput)
-                    .call()
-                    .content();
-
-            if (result == null) {
-                log.warn("Router LLM returned null, fallback to general");
-                return "general";
-            }
-
-            // 清理输出，提取标签
-            String tag = result.trim().toLowerCase();
-
-            // 兜底：如果输出包含多个词，尝试提取有效标签
-            // 优先匹配组合标签
-            if (tag.contains("code+academic") || tag.contains("academic+code")
-                    || (tag.contains("code") && tag.contains("academic"))) return "code+academic";
-            // ★ academic 优先于 code 检查，防止"生成PDF报告"等学术需求被误判为 code
-            if (tag.contains("academic")) return "academic";
-            if (tag.contains("love")) return "love";
-            if (tag.contains("code")) return "code";
-            if (tag.equals("general")) return "general";
-
-            // 无法识别的输出，兜底
-            log.warn("Router LLM returned unexpected tag: '{}', fallback to general", tag);
-            return "general";
-
-        } catch (Exception e) {
-            log.error("Router LLM call failed: {}, fallback to general", e.getMessage());
-            return "general";
+            return circuitBreaker.executeSupplier(() -> {
+                String response = chatClient.prompt()
+                        .system(ROUTER_PROMPT)
+                        .user(input)
+                        .options(DashScopeChatOptions.builder().withModel(model).withTemperature(temperature).build())
+                        .call()
+                        .content();
+                String tag = response == null ? "" : response.strip().toLowerCase(Locale.ROOT);
+                if ("academic+code".equals(tag)) return "code+academic";
+                if (!ALLOWED_TAGS.contains(tag)) throw new IllegalStateException("Router output is not an allowed tag");
+                return tag;
+            });
+        } catch (RuntimeException error) {
+            log.warn("Classification attempt failed: path={}, reason={}", circuitBreaker.getName(),
+                    error.getClass().getSimpleName());
+            return null;
         }
+    }
+
+    private static CircuitBreaker breaker(String name) {
+        return CircuitBreaker.of(name, CircuitBreakerConfig.custom()
+                .slidingWindowSize(10)
+                .minimumNumberOfCalls(5)
+                .failureRateThreshold(60)
+                .waitDurationInOpenState(Duration.ofSeconds(30))
+                .permittedNumberOfCallsInHalfOpenState(2)
+                .build());
     }
 }
