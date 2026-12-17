@@ -77,6 +77,8 @@ knife4j:
 
 # ==================== 应用自定义配置 ====================
 app:
+  collaboration:
+    idle-timeout: ${COLLABORATION_IDLE_TIMEOUT:PT120S}
   # JWT 认证配置
   auth:
     jwt-secret: ${JWT_SECRET:changeme-please-use-a-strong-random-string-at-least-32-chars}

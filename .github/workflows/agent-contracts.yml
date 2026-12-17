@@ -1,0 +1,23 @@
+name: Agent stream contracts
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline-agents:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify event lifecycle without external model calls
+        run: mvn -B -ntp "-Dtest=CollaborationFlowTest,CodeCraftsmanAgentTest" test

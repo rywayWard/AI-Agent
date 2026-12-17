@@ -20,7 +20,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
-import static org.mockito.Mockito.mock;
 
 /**
  * CodeCraftsmanAgent 单元测试
@@ -28,7 +27,7 @@ import static org.mockito.Mockito.mock;
  *
  * 注意：think/act 依赖真实 LLM（DashScope），需要配置 API Key
  *      以下测试聚焦于不依赖 LLM 调用的逻辑：Prompt 加载、工具绑定、Flux 事件格式
- *      ChatModel 使用 Mockito mock，避免真实 API 调用
+ *      ChatModel 使用 Stub，避免真实 API 调用
  */
 class CodeCraftsmanAgentTest {
 
@@ -55,7 +54,7 @@ class CodeCraftsmanAgentTest {
         systemPrompt = CodeCraftsmanAgent.loadPrompt("prompts/code-craftsman.txt");
 
         // Mock ChatModel（避免真实 API 调用）
-        mockChatModel = mock(ChatModel.class);
+        mockChatModel = prompt -> { throw new AssertionError("Unexpected model call"); };
     }
 
     @Test
@@ -74,7 +73,7 @@ class CodeCraftsmanAgentTest {
     @Test
     @DisplayName("Agent 实例化 - 名称和 Prompt 正确设置")
     void testAgentInstantiation() {
-        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt);
+        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt, 0.3, 10);
 
         assertEquals("codeCraftsman", agent.getName());
         assertEquals(systemPrompt, agent.getSystemPrompt());
@@ -89,7 +88,7 @@ class CodeCraftsmanAgentTest {
     @Test
     @DisplayName("Flux 输出 - 空消息返回 error 事件")
     void testFluxEmptyMessage() {
-        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt);
+        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt, 0.3, 10);
 
         AtomicReference<String> firstEvent = new AtomicReference<>();
         AtomicInteger eventCount = new AtomicInteger(0);
@@ -119,7 +118,7 @@ class CodeCraftsmanAgentTest {
     @Test
     @DisplayName("Flux 输出 - 事件为合法 JSON 格式")
     void testFluxEventJsonFormat() {
-        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt);
+        CodeCraftsmanAgent agent = new CodeCraftsmanAgent(tools, mockChatModel, systemPrompt, 0.3, 10);
 
         java.util.List<String> events = new java.util.ArrayList<>();
         agent.runFlux("")
