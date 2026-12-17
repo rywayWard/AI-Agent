@@ -2,12 +2,17 @@ package com.ry.ryaiagent.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 
@@ -27,6 +32,8 @@ public class SessionService {
 
     /** 默认标题占位文本 */
     private static final String DEFAULT_TITLE = "新对话";
+    private static final int CONTEXT_MESSAGES = 24;
+    private static final int CONTEXT_CODE_POINTS = 12_000;
 
     public SessionService(JdbcTemplate jdbcTemplate, ObjectProvider<ChatModel> chatModelProvider) {
         this.jdbcTemplate = jdbcTemplate;
@@ -67,6 +74,47 @@ public class SessionService {
                 "FROM session_message WHERE session_id = ? AND is_deleted = false " +
                 "ORDER BY created_at ASC";
         return jdbcTemplate.queryForList(sql, sessionId);
+    }
+
+    /** Fetch only recent conversational turns for model context. */
+    public List<Message> loadAgentContext(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) return List.of();
+        String sql = """
+                SELECT role, left(content, ?) AS content
+                FROM session_message
+                WHERE session_id = ? AND is_deleted = false
+                  AND (role = 'user' OR (role = 'assistant' AND event_type = 'answer'))
+                  AND content IS NOT NULL
+                ORDER BY created_at DESC NULLS LAST, id DESC
+                LIMIT ?
+                """;
+        try {
+            return contextWindow(jdbcTemplate.queryForList(sql, CONTEXT_CODE_POINTS + 1,
+                    sessionId, CONTEXT_MESSAGES), CONTEXT_CODE_POINTS);
+        } catch (DataAccessException ex) {
+            log.warn("Could not load agent conversation history: {}", ex.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    static List<Message> contextWindow(List<Map<String, Object>> newestFirst, int budget) {
+        var selected = new ArrayList<Message>();
+        for (var row : newestFirst) {
+            if (budget == 0) break;
+            String content = (String) row.get("content");
+            if (content == null || content.isBlank()) continue;
+            int length = content.codePointCount(0, content.length());
+            if (length > budget && !selected.isEmpty()) break;
+            if (length > budget) {
+                content = content.substring(0, content.offsetByCodePoints(0, budget - 1)) + "…";
+                length = budget;
+            }
+            Message message = "user".equals(row.get("role"))
+                    ? new UserMessage(content) : new AssistantMessage(content);
+            selected.add(message);
+            budget -= length;
+        }
+        return List.copyOf(selected.reversed());
     }
 
     /**

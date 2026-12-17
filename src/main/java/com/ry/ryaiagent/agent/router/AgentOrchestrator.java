@@ -10,9 +10,6 @@ import com.ry.ryaiagent.tools.TerminateTool;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.messages.AssistantMessage;
-import org.springframework.ai.chat.messages.Message;
-import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.support.ToolCallbacks;
 import org.springframework.ai.tool.ToolCallback;
@@ -346,30 +343,6 @@ public class AgentOrchestrator {
      * 从数据库加载历史消息，注入 Agent 上下文
      */
     private void loadHistoryMessages(BaseAgent agent, String sessionId) {
-        if (sessionId == null || sessionId.isEmpty()) return;
-        try {
-            List<Map<String, Object>> historyRows = sessionService.getSessionMessages(sessionId);
-            if (historyRows == null || historyRows.isEmpty()) return;
-
-            int loaded = 0;
-            for (Map<String, Object> row : historyRows) {
-                String role = (String) row.get("role");
-                String content = (String) row.get("content");
-                String eventType = (String) row.get("event_type");
-
-                if (!"user".equals(role) && !"assistant".equals(role)) continue;
-                if ("assistant".equals(role) && !"answer".equals(eventType)) continue;
-                if (content == null || content.isBlank()) continue;
-
-                Message msg = "user".equals(role)
-                        ? new UserMessage(content)
-                        : new AssistantMessage(content);
-                agent.getMessageList().add(msg);
-                loaded++;
-            }
-            log.info("Orchestrator: Loaded {} history messages for session: {}", loaded, sessionId);
-        } catch (Exception e) {
-            log.warn("Orchestrator: Failed to load history messages for session {}: {}", sessionId, e.getMessage());
-        }
+        agent.getMessageList().addAll(sessionService.loadAgentContext(sessionId));
     }
 }
