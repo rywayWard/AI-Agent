@@ -30,7 +30,7 @@ public class KnowledgeBaseSearchTool {
     }
 
     @Tool(description = "Search the local academic knowledge base (PGVector) for relevant literature. "
-            + "Uses vector similarity search with configurable top-K and similarity threshold. "
+            + "May combine vector similarity and keyword ranking. The similarity threshold applies only to vector candidates. "
             + "Returns document fragments with metadata (title, authors, year, evidence level). "
             + "The knowledge base is automatically populated with search results from searchPapers. "
             + "Search the knowledge base FIRST before using external search tools. "

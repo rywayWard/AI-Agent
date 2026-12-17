@@ -1,5 +1,7 @@
 package com.ry.ryaiagent.rag;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.embedding.EmbeddingModel;
@@ -7,6 +9,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -26,9 +29,21 @@ import java.util.Map;
 @Slf4j
 public class AcademicKnowledgeBase {
 
+    private static final String LEXICAL_EXPRESSION = """
+            to_tsvector('simple', coalesce(metadata->>'title', '') || ' ' ||
+                coalesce(metadata->>'sourceName', '') || ' ' || content)
+            """;
+    private static final ObjectMapper JSON = new ObjectMapper();
+
     private final VectorStore academicVectorStore;
     private final EmbeddingModel embeddingModel;
     private final JdbcTemplate jdbcTemplate;
+
+    @Value("${app.academic-researcher.hybrid-search-enabled:true}")
+    private boolean hybridSearchEnabled;
+
+    @Value("${app.academic-researcher.vector-store.schema-name:public}.${app.academic-researcher.vector-store.table-name:academic_vectors}")
+    private String vectorTable;
 
     public AcademicKnowledgeBase(
             @Qualifier("academicVectorStore") VectorStore academicVectorStore,
@@ -62,41 +77,79 @@ public class AcademicKnowledgeBase {
      * @return 检索到的文档片段列表
      */
     public List<Map<String, Object>> search(String query, int topK, double similarityThreshold, String sessionId) {
-        log.info("Searching academic knowledge base: query='{}', topK={}, threshold={}, sessionId={}", query, topK, similarityThreshold, sessionId);
+        if (query == null || query.isBlank() || topK <= 0) {
+            return List.of();
+        }
+        String scope = sessionId == null || sessionId.isBlank() ? null : sessionId.trim();
+        boolean hybrid = hybridSearchEnabled && "public.academic_vectors".equals(vectorTable);
+        int candidateLimit = hybrid ? Math.max(topK, Math.min(topK, 20) * 3) : topK;
+        List<Document> semantic = semanticSearch(query, candidateLimit, similarityThreshold, scope);
+        if (!hybrid) {
+            return semantic.stream().map(doc -> result(doc, null)).toList();
+        }
+        List<Document> lexical = lexicalSearch(query, candidateLimit, scope);
+        if (lexical.isEmpty()) {
+            return semantic.stream().limit(topK).map(doc -> result(doc, null)).toList();
+        }
+        return ReciprocalRankFusion.rank(topK, List.of(semantic, lexical)).stream()
+                .map(hit -> result(hit.document(), hit.score())).toList();
+    }
 
+    private List<Document> semanticSearch(String query, int topK, double threshold, String scope) {
         try {
             SearchRequest.Builder requestBuilder = SearchRequest.builder()
                     .query(query)
                     .topK(topK)
-                    .similarityThreshold(similarityThreshold);
-
-            // sessionId 过滤：仅检索该会话上传的文档
-            if (sessionId != null && !sessionId.isBlank()) {
-                FilterExpressionBuilder filterBuilder = new FilterExpressionBuilder();
+                    .similarityThreshold(threshold);
+            if (scope != null) {
                 requestBuilder.filterExpression(
-                        filterBuilder.eq("sessionId", sessionId.trim()).build()
+                        new FilterExpressionBuilder().eq("sessionId", scope).build()
                 );
             }
-
-            SearchRequest searchRequest = requestBuilder.build();
-            List<Document> results = academicVectorStore.similaritySearch(searchRequest);
-
-            List<Map<String, Object>> documents = new ArrayList<>();
-            for (Document doc : results) {
-                Map<String, Object> item = new HashMap<>();
-                item.put("content", doc.getText());
-                item.put("metadata", doc.getMetadata());
-                item.put("score", doc.getMetadata().getOrDefault("distance", 0.0));
-                documents.add(item);
-            }
-
-            log.info("Found {} documents from academic knowledge base", documents.size());
-            return documents;
-
-        } catch (Exception e) {
-            log.warn("Failed to search academic knowledge base: {}", e.getMessage());
-            return new ArrayList<>();
+            return academicVectorStore.similaritySearch(requestBuilder.build());
+        } catch (RuntimeException e) {
+            log.warn("Academic vector retrieval failed: {}", e.getClass().getSimpleName());
+            return List.of();
         }
+    }
+
+    private List<Document> lexicalSearch(String query, int limit, String scope) {
+        // Scope values remain bound parameters. Only the fixed predicate varies.
+        String predicate = scope == null ? "metadata->>'sessionId' IS NULL" : "metadata->>'sessionId' = ?";
+        String sql = """
+                WITH q AS (SELECT websearch_to_tsquery('simple', ?) AS terms)
+                SELECT id, content, metadata
+                FROM public.academic_vectors CROSS JOIN q
+                WHERE %s AND %s @@ q.terms
+                ORDER BY ts_rank_cd(%s, q.terms) DESC, id
+                LIMIT ?
+                """.formatted(predicate, LEXICAL_EXPRESSION, LEXICAL_EXPRESSION);
+        Object[] args = scope == null ? new Object[]{query, limit} : new Object[]{query, scope, limit};
+        try {
+            return jdbcTemplate.query(sql, (rs, row) -> {
+                String raw = rs.getString("metadata");
+                try {
+                    Map<String, Object> metadata = raw == null ? Map.of()
+                            : JSON.readValue(raw, new TypeReference<>() {});
+                    return new Document(rs.getString("id"), rs.getString("content"),
+                            metadata == null ? Map.of() : metadata);
+                } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                    throw new java.sql.SQLException("Invalid document metadata", e);
+                }
+            }, args);
+        } catch (org.springframework.dao.DataAccessException e) {
+            log.warn("Academic lexical retrieval failed: {}", e.getClass().getSimpleName());
+            return List.of();
+        }
+    }
+
+    private static Map<String, Object> result(Document document, Double fusionScore) {
+        Map<String, Object> item = new HashMap<>();
+        item.put("content", document.getText());
+        item.put("metadata", document.getMetadata());
+        item.put("score", document.getMetadata().getOrDefault("distance", 0.0));
+        if (fusionScore != null) item.put("fusionScore", fusionScore);
+        return item;
     }
 
     /**

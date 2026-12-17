@@ -21,3 +21,5 @@ jobs:
           cache: maven
       - name: Verify event lifecycle without external model calls
         run: mvn -B -ntp "-Dtest=CollaborationFlowTest,CodeCraftsmanAgentTest" test
+      - name: Verify hybrid retrieval ranking
+        run: mvn -B -ntp "-Dtest=ReciprocalRankFusionTest" test
