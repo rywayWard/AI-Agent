@@ -1,6 +1,9 @@
 name: Agent stream contracts
 on:
   pull_request:
+  push:
+    branches:
+      - ci/integration
   workflow_dispatch:
 
 permissions:
@@ -55,6 +58,14 @@ jobs:
         env:
           RUN_REDIS_TEST: 'true'
         run: mvn -B -ntp "-Dtest=RedisRateQuotaIntegrationTest" test
+      - name: Check Redis actually ran and publish counts
+        run: python3 scripts/check-surefire-integration.py com.ry.ryaiagent.security.RedisRateQuotaIntegrationTest >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain Redis test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: redis-integration-report
+          path: target/surefire-reports/TEST-com.ry.ryaiagent.security.RedisRateQuotaIntegrationTest.xml
   postgres-migrations:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -109,6 +120,14 @@ jobs:
         env:
           RUN_PDF_JOB_INTEGRATION: 'true'
         run: mvn -B -ntp "-Dtest=PdfJobIntegrationTest" test
+      - name: Check PDF delivery actually ran and publish counts
+        run: python3 scripts/check-surefire-integration.py com.ry.ryaiagent.task.pdf.PdfJobIntegrationTest >> "$GITHUB_STEP_SUMMARY"
+      - name: Retain PDF task test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rabbitmq-postgres-integration-report
+          path: target/surefire-reports/TEST-com.ry.ryaiagent.task.pdf.PdfJobIntegrationTest.xml
   package:
     needs: [offline-agents, redis-quota, postgres-migrations, pdf-job-delivery]
     runs-on: ubuntu-latest

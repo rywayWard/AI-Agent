@@ -13,6 +13,19 @@
 
 Docker 的 WSL 后端要求请见 [Docker Desktop WSL 2 后端文档](https://docs.docker.com/desktop/features/wsl/)。
 
+## GitHub Actions 联调记录
+
+| 项目 | 当前证据 |
+| --- | --- |
+| Linux runner 与工作流 | YAML 解析通过，确认存在 Redis、pgvector 迁移和 RabbitMQ/PostgreSQL 三个服务任务 |
+| 集成测试通过条件 | 已用本地 XML 样例验证报告检查。成功报告通过，跳过、空报告、失败和错误报告均被拒绝 |
+| GitHub 远端执行 | 本地 Git 当前无远端。待提供仓库 URL 并授权推送，尚无实际运行记录或报告下载链接 |
+| 真实结果 | Redis 配额、PostgreSQL 迁移及全文检索、RabbitMQ 投递与 PostgreSQL 持久化三项均待云端运行 |
+
+在授权后的首次推送中，可将待测提交推到 `ci/integration`，由分支推送事件启动 `Agent stream contracts`。工作流也保留 PR 触发和手动运行。手动触发要求工作流已在默认分支，可参考 [GitHub Actions 手动运行文档](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。
+
+运行后在同一个 Actions 记录下检查 `redis-quota`、`postgres-migrations` 和 `pdf-job-delivery`。前者和后者会在任务摘要列出实际执行、跳过、失败和错误数量，并提供对应 Surefire XML。迁移任务以 PostgreSQL 日志中的迁移执行和全文检索检查结果为准。更新这份记录时应填写运行链接、提交 SHA、作业状态与执行数量。
+
 ## 在 Docker 引擎可用后运行
 
 从仓库根目录打开 PowerShell。
