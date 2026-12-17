@@ -1,0 +1,13 @@
+# Applied together with compose.dev.yml under a unique, disposable project name.
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: pdf_jobs
+      POSTGRES_USER: pdf_jobs
+      POSTGRES_PASSWORD: pdf_jobs
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pdf_jobs -d pdf_jobs"]
+  rabbitmq:
+    environment:
+      RABBITMQ_DEFAULT_USER: pdf_jobs
+      RABBITMQ_DEFAULT_PASS: pdf_jobs
