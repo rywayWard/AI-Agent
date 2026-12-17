@@ -19,16 +19,17 @@ public class PdfJobRepository {
 
     record Accepted(UUID id, String payloadHash) {}
     record Claim(int attempt, byte[] payload) {}
+    record Dispatch(UUID id, String traceParent) {}
 
     public PdfJobRepository(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
     }
 
-    Accepted submit(String owner, UUID requestId, String hash, byte[] payload) {
+    Accepted submit(String owner, UUID requestId, String hash, byte[] payload, String traceParent) {
         jdbc.update("""
-                INSERT INTO academic_pdf_job (owner_id, request_id, payload_hash, payload)
-                VALUES (?, ?, ?, ?) ON CONFLICT (owner_id, request_id) DO NOTHING
-                """, owner, requestId, hash, payload);
+                INSERT INTO academic_pdf_job (owner_id, request_id, payload_hash, payload, trace_parent)
+                VALUES (?, ?, ?, ?, ?) ON CONFLICT (owner_id, request_id) DO NOTHING
+                """, owner, requestId, hash, payload, traceParent);
         return jdbc.queryForObject("""
                 SELECT id, payload_hash FROM academic_pdf_job WHERE owner_id = ? AND request_id = ?
                 """, (rs, row) -> new Accepted(rs.getObject("id", UUID.class), rs.getString("payload_hash")),
@@ -45,7 +46,7 @@ public class PdfJobRepository {
                 rs.getObject("updated_at", OffsetDateTime.class)), id, owner).stream().findFirst();
     }
 
-    List<UUID> reserveDispatch() {
+    List<Dispatch> reserveDispatch() {
         jdbc.update("""
                 UPDATE academic_pdf_job
                 SET status = 'FAILED', failure_code = 'WORKER_RETRY_EXHAUSTED', payload = NULL,
@@ -60,8 +61,8 @@ public class PdfJobRepository {
                     ORDER BY dispatch_after, id LIMIT 5 FOR UPDATE SKIP LOCKED
                 )
                 UPDATE academic_pdf_job j SET dispatch_after = CURRENT_TIMESTAMP + interval '30 seconds'
-                FROM due WHERE j.id = due.id RETURNING j.id
-                """, (rs, row) -> rs.getObject("id", UUID.class));
+                FROM due WHERE j.id = due.id RETURNING j.id, j.trace_parent
+                """, (rs, row) -> new Dispatch(rs.getObject("id", UUID.class), rs.getString("trace_parent")));
     }
 
     void postponeConfirmedDispatch(UUID id) {

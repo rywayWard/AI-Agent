@@ -1,5 +1,6 @@
 package com.ry.ryaiagent.task.pdf;
 
+import io.opentelemetry.context.Context;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -42,7 +43,8 @@ public class PdfJobController {
         }
         UUID requestId = key == null ? UUID.randomUUID() : key;
         String hash = sha256(payload);
-        var accepted = jobs.submit(owner.getName(), requestId, hash, payload);
+        var accepted = jobs.submit(owner.getName(), requestId, hash, payload,
+                PdfJobTracing.parentHeader(Context.current()));
         if (!hash.equals(accepted.payloadHash())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency-Key already used for a different PDF");
         }

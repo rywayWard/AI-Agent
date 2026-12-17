@@ -88,6 +88,15 @@ knife4j:
 
 # ==================== 应用自定义配置 ====================
 management:
+  tracing:
+    enabled: ${APP_TRACING_ENABLED:false}
+    sampling:
+      probability: ${APP_TRACE_SAMPLE_RATE:0.1}
+  otlp:
+    tracing:
+      endpoint: ${APP_OTLP_TRACE_ENDPOINT:http://localhost:4318/v1/traces}
+      export:
+        enabled: ${APP_TRACING_ENABLED:false}
   health:
     rabbit:
       enabled: ${PDF_JOBS_ENABLED:false}

@@ -32,7 +32,7 @@ jobs:
       - name: Verify model fallback and circuit breaker
         run: mvn -B -ntp "-Dtest=AgentRouterTest" test
       - name: Verify PDF job API and extraction without services
-        run: mvn -B -ntp "-Dtest=PdfJobTest" test
+        run: mvn -B -ntp "-Dtest=PdfJobTest,PdfJobTracingTest" test
   redis-quota:
     runs-on: ubuntu-latest
     timeout-minutes: 12

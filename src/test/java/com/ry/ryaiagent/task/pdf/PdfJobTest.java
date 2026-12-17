@@ -37,7 +37,7 @@ class PdfJobTest {
         var key = UUID.randomUUID();
         var controller = new PdfJobController(new PdfJobRepository(null) {
             @Override
-            Accepted submit(String owner, UUID requestId, String hash, byte[] payload) {
+            Accepted submit(String owner, UUID requestId, String hash, byte[] payload, String traceParent) {
                 assertEquals("reader", owner);
                 assertEquals(key, requestId);
                 return new Accepted(id, hash);
@@ -59,7 +59,7 @@ class PdfJobTest {
     void rejectsReusingAKeyWithDifferentContent() throws Exception {
         var controller = new PdfJobController(new PdfJobRepository(null) {
             @Override
-            Accepted submit(String owner, UUID requestId, String hash, byte[] payload) {
+            Accepted submit(String owner, UUID requestId, String hash, byte[] payload, String traceParent) {
                 return new Accepted(UUID.randomUUID(), "previous-content-hash");
             }
         });

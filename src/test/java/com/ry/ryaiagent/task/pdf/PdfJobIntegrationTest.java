@@ -7,11 +7,12 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.beans.factory.support.DefaultListableBeanFactory;
+import io.opentelemetry.api.OpenTelemetry;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 
@@ -22,10 +23,11 @@ class PdfJobIntegrationTest {
     @Test
     void followsConfirmedDeliveryThroughToDatabaseAndRecoversExpiredClaims() throws Exception {
         var db = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:5432/pdf_jobs", "pdf_jobs", "pdf_jobs");
-        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V7__academic_pdf_jobs.sql")).execute(db);
+        new ResourceDatabasePopulator(new ClassPathResource("db/migration/V7__academic_pdf_jobs.sql"),
+                new ClassPathResource("db/migration/V8__pdf_job_trace_parent.sql")).execute(db);
         var jdbc = new JdbcTemplate(db);
         var jobs = new PdfJobRepository(jdbc);
-        var accepted = jobs.submit("alice", UUID.randomUUID(), "same", PdfJobTest.examplePdf("Verified delivery"));
+        var accepted = jobs.submit("alice", UUID.randomUUID(), "same", PdfJobTest.examplePdf("Verified delivery"), null);
         var rabbit = new CachingConnectionFactory("127.0.0.1", 5672);
         rabbit.setUsername("pdf_jobs");
         rabbit.setPassword("pdf_jobs");
@@ -35,17 +37,17 @@ class PdfJobIntegrationTest {
         try {
             var template = new RabbitTemplate(rabbit);
             template.setMandatory(true);
-            var queue = new PdfJobQueue(jobs, template);
-            assertFalse(queue.publish(accepted.id()), "unroutable publish must not count as delivery");
+            var queue = new PdfJobQueue(jobs, template,
+                    new DefaultListableBeanFactory().getBeanProvider(OpenTelemetry.class));
+            assertFalse(queue.publish(accepted.id(), null), "unroutable publish must not count as delivery");
 
             new RabbitAdmin(rabbit).declareQueue(new PdfJobQueue.Topology().academicPdfQueue());
             listener.setQueueNames(PdfJobQueue.QUEUE);
-            listener.setMessageListener((org.springframework.amqp.core.MessageListener)
-                    message -> queue.consume(new String(message.getBody(), StandardCharsets.UTF_8)));
+            listener.setMessageListener((org.springframework.amqp.core.MessageListener) queue::consume);
             listener.start();
             queue.dispatch();
             await(() -> "SUCCEEDED".equals(jobs.find(accepted.id(), "alice").orElseThrow().status()));
-            assertTrue(queue.publish(accepted.id()), "duplicate message is safe to deliver");
+            assertTrue(queue.publish(accepted.id(), null), "duplicate message is safe to deliver");
             assertTrue(jobs.claim(accepted.id()).isEmpty());
             var result = jobs.find(accepted.id(), "alice").orElseThrow();
             assertEquals("Verified delivery", result.text());
@@ -53,8 +55,8 @@ class PdfJobIntegrationTest {
             assertTrue(jobs.find(accepted.id(), "other-user").isEmpty());
 
             UUID request = UUID.randomUUID();
-            var crash = jobs.submit("alice", request, "digest", PdfJobTest.examplePdf("Recover me"));
-            assertEquals(crash, jobs.submit("alice", request, "other-digest", new byte[]{1}));
+            var crash = jobs.submit("alice", request, "digest", PdfJobTest.examplePdf("Recover me"), null);
+            assertEquals(crash, jobs.submit("alice", request, "other-digest", new byte[]{1}, null));
             var stale = jobs.claim(crash.id()).orElseThrow();
             assertTrue(jobs.claim(crash.id()).isEmpty());
             jdbc.update("""
