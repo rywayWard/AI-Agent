@@ -116,6 +116,8 @@ management:
         agent.collaboration.stage.first.answer: true
 
 app:
+  conversation:
+    digest-enabled: ${AGENT_CONVERSATION_DIGEST_ENABLED:true}
   pdf-jobs:
     enabled: ${PDF_JOBS_ENABLED:false}
   collaboration:

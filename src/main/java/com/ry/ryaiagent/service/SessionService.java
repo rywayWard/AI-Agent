@@ -7,6 +7,7 @@ import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,10 @@ public class SessionService {
     private static final String DEFAULT_TITLE = "新对话";
     private static final int CONTEXT_MESSAGES = 24;
     private static final int CONTEXT_CODE_POINTS = 12_000;
+    private static final int DIGEST_MESSAGE_LIMIT = 8;
+
+    @Value("${app.conversation.digest-enabled:true}")
+    private boolean digestEnabled;
 
     public SessionService(JdbcTemplate jdbcTemplate, ObjectProvider<ChatModel> chatModelProvider) {
         this.jdbcTemplate = jdbcTemplate;
@@ -80,7 +85,7 @@ public class SessionService {
     public List<Message> loadAgentContext(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) return List.of();
         String sql = """
-                SELECT role, left(content, ?) AS content
+                SELECT id, created_at, role, left(content, ?) AS content
                 FROM session_message
                 WHERE session_id = ? AND is_deleted = false
                   AND (role = 'user' OR (role = 'assistant' AND event_type = 'answer'))
@@ -88,13 +93,59 @@ public class SessionService {
                 ORDER BY created_at DESC NULLS LAST, id DESC
                 LIMIT ?
                 """;
+        List<Map<String, Object>> latest;
         try {
-            return contextWindow(jdbcTemplate.queryForList(sql, CONTEXT_CODE_POINTS + 1,
-                    sessionId, CONTEXT_MESSAGES), CONTEXT_CODE_POINTS);
+            latest = jdbcTemplate.queryForList(sql, CONTEXT_CODE_POINTS + 1, sessionId, CONTEXT_MESSAGES);
         } catch (DataAccessException ex) {
             log.warn("Could not load agent conversation history: {}", ex.getClass().getSimpleName());
             return List.of();
         }
+        String digest = digestEnabled && latest.size() == CONTEXT_MESSAGES
+                ? loadConversationDigest(sessionId, latest.getLast()) : "";
+        return combineContext(latest, digest);
+    }
+
+    private String loadConversationDigest(String sessionId, Map<String, Object> windowStart) {
+        if (windowStart.get("created_at") == null) return "";
+        // Read only the older edge of the raw window and the first user turn.
+        String sql = """
+                WITH archived AS (
+                    SELECT id, created_at, role, left(content, 400) AS content
+                    FROM session_message
+                    WHERE session_id = ? AND is_deleted = false AND content IS NOT NULL
+                      AND (role = 'user' OR (role = 'assistant' AND event_type = 'answer'))
+                      AND (created_at, id) < (?, ?)
+                    ORDER BY created_at DESC NULLS LAST, id DESC
+                    LIMIT ?
+                ), opening AS (
+                    SELECT id, created_at, role, left(content, 400) AS content
+                    FROM session_message
+                    WHERE session_id = ? AND is_deleted = false AND role = 'user' AND content IS NOT NULL
+                    ORDER BY created_at ASC NULLS FIRST, id ASC LIMIT 1
+                )
+                SELECT * FROM archived
+                UNION
+                SELECT * FROM opening
+                WHERE (created_at, id) < (SELECT created_at, id FROM archived
+                    ORDER BY created_at ASC NULLS FIRST, id ASC LIMIT 1)
+                ORDER BY created_at ASC NULLS FIRST, id ASC
+                """;
+        try {
+            return ConversationDigest.summarize(jdbcTemplate.queryForList(sql, sessionId,
+                    windowStart.get("created_at"), windowStart.get("id"), DIGEST_MESSAGE_LIMIT, sessionId));
+        } catch (DataAccessException ex) {
+            log.warn("Could not load older conversation excerpts: {}", ex.getClass().getSimpleName());
+            return "";
+        }
+    }
+
+    static List<Message> combineContext(List<Map<String, Object>> latest, String digest) {
+        if (digest.isEmpty()) return contextWindow(latest, CONTEXT_CODE_POINTS);
+        int remaining = CONTEXT_CODE_POINTS - digest.codePointCount(0, digest.length());
+        var context = new ArrayList<Message>();
+        context.add(new UserMessage(digest));
+        context.addAll(contextWindow(latest, remaining));
+        return List.copyOf(context);
     }
 
     static List<Message> contextWindow(List<Map<String, Object>> newestFirst, int budget) {

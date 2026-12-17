@@ -26,7 +26,7 @@ jobs:
       - name: Verify tool execution policy with the sandbox disabled
         run: mvn -B -ntp "-Dtest=CodeExecutionToolTest,ToolRegistrationTest" test
       - name: Verify bounded conversation context
-        run: mvn -B -ntp "-Dtest=AgentContextWindowTest" test
+        run: mvn -B -ntp "-Dtest=AgentContextWindowTest,ConversationDigestTest" test
       - name: Verify the local quota and Retry-After header
         run: mvn -B -ntp "-Dtest=RateLimitFilterTest" test
       - name: Verify model fallback and circuit breaker
