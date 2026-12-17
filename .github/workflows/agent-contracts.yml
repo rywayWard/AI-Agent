@@ -27,3 +27,27 @@ jobs:
         run: mvn -B -ntp "-Dtest=CodeExecutionToolTest,ToolRegistrationTest" test
       - name: Verify bounded conversation context
         run: mvn -B -ntp "-Dtest=AgentContextWindowTest" test
+      - name: Verify the local quota and Retry-After header
+        run: mvn -B -ntp "-Dtest=RateLimitFilterTest" test
+  redis-quota:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      redis:
+        image: redis:7.4-alpine
+        ports:
+          - 6379:6379
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify a shared quota against Redis
+        env:
+          RUN_REDIS_TEST: 'true'
+        run: mvn -B -ntp "-Dtest=RedisRateQuotaIntegrationTest" test

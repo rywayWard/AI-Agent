@@ -77,6 +77,9 @@ knife4j:
 
 # ==================== 应用自定义配置 ====================
 management:
+  health:
+    redis:
+      enabled: ${RATE_LIMIT_REDIS_HEALTH_ENABLED:false}
   endpoints:
     web:
       exposure:
@@ -109,6 +112,8 @@ app:
     # 速率限制：每用户每分钟最大请求数（防止 Token 费用爆炸，生产环境建议 10~20）
     rate-limit: ${RATE_LIMIT:30}
     rate-limit-enabled: ${RATE_LIMIT_ENABLED:true}
+    rate-limit-backend: ${RATE_LIMIT_BACKEND:local}
+    rate-limit-redis-prefix: ${RATE_LIMIT_REDIS_PREFIX:doujiao:rate:}
   # 通用 Agent 配置
   agent:
     default-max-steps: 10

@@ -1,24 +1,27 @@
 package com.ry.ryaiagent.security;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataAccessException;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
-import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
 
 /**
  * 基于用户的速率限制过滤器
  * 防止 Token 费用爆炸：每个用户每分钟最多允许 rateLimit 次请求
  * <p>
- * 实现方式：滑动窗口 + 令牌桶（简单版），无需额外依赖
- * 限流粒度：按 userId（从 JWT 解析）隔离
- * 仅对 Agent 对话接口限流，登录/注册/静态资源不限
+ * Fixed window quota per authenticated user.
  */
 @Component
 @Slf4j
@@ -29,6 +32,19 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     @Value("${app.auth.rate-limit-enabled:true}")
     private boolean enabled;
+
+    private static final long WINDOW_MILLIS = 60_000;
+    private final RedisRateQuota redisQuota;
+
+    public RateLimitFilter(@Value("${app.auth.rate-limit-backend:local}") String backend,
+                           @Value("${app.auth.rate-limit-redis-prefix:doujiao:rate:}") String redisPrefix,
+                           ObjectProvider<StringRedisTemplate> redis) {
+        this.redisQuota = switch (backend) {
+            case "local" -> null;
+            case "redis" -> new RedisRateQuota(redis.getObject(), redisPrefix);
+            default -> throw new IllegalArgumentException("Unsupported rate limit backend: " + backend);
+        };
+    }
 
     /**
      * 不限流的路径前缀
@@ -41,7 +57,10 @@ public class RateLimitFilter extends OncePerRequestFilter {
     /**
      * 用户速率记录：userId → RateBucket
      */
-    private final ConcurrentHashMap<String, RateBucket> buckets = new ConcurrentHashMap<>();
+    private final Cache<String, RateBucket> buckets = Caffeine.newBuilder()
+            .maximumSize(100_000)
+            .expireAfterAccess(Duration.ofMinutes(2))
+            .build();
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
@@ -75,10 +94,24 @@ public class RateLimitFilter extends OncePerRequestFilter {
         }
 
         // 限流检查
-        RateBucket bucket = buckets.computeIfAbsent(userId, k -> new RateBucket(rateLimit));
-        if (!bucket.tryConsume()) {
+        long retryMillis;
+        try {
+            int limit = Math.max(1, rateLimit);
+            retryMillis = redisQuota == null
+                    ? buckets.get(userId, k -> new RateBucket(limit)).retryAfterMillis()
+                    : redisQuota.retryAfterMillis(userId, limit, WINDOW_MILLIS);
+        } catch (DataAccessException unavailable) {
+            log.warn("Distributed rate quota unavailable: {}", unavailable.getClass().getSimpleName());
+            response.setStatus(503);
+            response.setHeader("Retry-After", "1");
+            response.setContentType("application/json;charset=UTF-8");
+            response.getWriter().write("{\"error\":\"Rate limit service unavailable\"}");
+            return;
+        }
+        if (retryMillis > 0) {
             log.warn("Rate limit exceeded: userId={}, uri={}", userId, uri);
             response.setStatus(429);
+            response.setHeader("Retry-After", Long.toString((retryMillis + 999) / 1000));
             response.setContentType("application/json;charset=UTF-8");
             response.getWriter().write("{\"error\":\"Rate limit exceeded\",\"message\":\"请求过于频繁，请稍后再试\"}");
             return;
@@ -114,18 +147,18 @@ public class RateLimitFilter extends OncePerRequestFilter {
             this.windowStartMs = System.currentTimeMillis();
         }
 
-        synchronized boolean tryConsume() {
+        synchronized long retryAfterMillis() {
             long now = System.currentTimeMillis();
             // 60秒窗口重置
-            if (now - windowStartMs >= 60_000) {
+            if (now - windowStartMs >= WINDOW_MILLIS) {
                 tokens = maxTokens;
                 windowStartMs = now;
             }
             if (tokens > 0) {
                 tokens--;
-                return true;
+                return 0;
             }
-            return false;
+            return Math.min(WINDOW_MILLIS, WINDOW_MILLIS - (now - windowStartMs));
         }
     }
 }
