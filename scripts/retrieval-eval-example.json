@@ -1,0 +1,16 @@
+[
+  {
+    "id": "exact-title",
+    "category": "exact",
+    "relevant": ["attention-original"],
+    "baseline": ["attention-survey", "attention-original"],
+    "candidate": ["attention-original", "attention-survey"]
+  },
+  {
+    "id": "paraphrase",
+    "category": "semantic",
+    "relevant": ["gradient-original", "gradient-review"],
+    "baseline": ["gradient-original", "gradient-review"],
+    "candidate": ["keyword-unrelated", "gradient-original", "gradient-review"]
+  }
+]
