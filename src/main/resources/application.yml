@@ -1,4 +1,15 @@
 spring:
+  rabbitmq:
+    connection-timeout: 3s
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    template:
+      mandatory: true
+    listener:
+      simple:
+        acknowledge-mode: auto
+        default-requeue-rejected: false
+        prefetch: 1
   application:
     name: ry-ai-agent
   profiles:
@@ -78,6 +89,8 @@ knife4j:
 # ==================== 应用自定义配置 ====================
 management:
   health:
+    rabbit:
+      enabled: ${PDF_JOBS_ENABLED:false}
     redis:
       enabled: ${RATE_LIMIT_REDIS_HEALTH_ENABLED:false}
   endpoints:
@@ -94,6 +107,8 @@ management:
         agent.collaboration.stage.first.answer: true
 
 app:
+  pdf-jobs:
+    enabled: ${PDF_JOBS_ENABLED:false}
   collaboration:
     idle-timeout: ${COLLABORATION_IDLE_TIMEOUT:PT120S}
   # JWT 认证配置

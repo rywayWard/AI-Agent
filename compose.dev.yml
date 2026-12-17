@@ -23,6 +23,22 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+  rabbitmq:
+    image: rabbitmq:4.1-alpine
+    profiles: ["jobs"]
+    environment:
+      RABBITMQ_DEFAULT_USER: pdf_jobs
+      RABBITMQ_DEFAULT_PASS: ${DEV_RABBITMQ_PASSWORD:-local-pdf-demo}
+    ports:
+      - "127.0.0.1:5672:5672"
+    volumes:
+      - dev-rabbitmq:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_running"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
 
 volumes:
   dev-postgres:
+  dev-rabbitmq:
