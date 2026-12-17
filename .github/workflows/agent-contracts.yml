@@ -23,3 +23,5 @@ jobs:
         run: mvn -B -ntp "-Dtest=CollaborationFlowTest,CodeCraftsmanAgentTest" test
       - name: Verify hybrid retrieval ranking
         run: mvn -B -ntp "-Dtest=ReciprocalRankFusionTest" test
+      - name: Verify tool execution policy with the sandbox disabled
+        run: mvn -B -ntp "-Dtest=CodeExecutionToolTest,ToolRegistrationTest" test

@@ -165,32 +165,6 @@ public class CodeExecutionTool {
         return executeProcess(pb, stdin);
     }
 
-    private String executeWithProcessBuilder(Path tempFile, String language, String stdin) {
-        try {
-            String[] command = buildLocalCommand(language, tempFile.toAbsolutePath().toString());
-            ProcessBuilder pb = new ProcessBuilder(command);
-            pb.redirectErrorStream(true);
-            applyUtf8Environment(pb, language);
-            return executeProcess(pb, stdin);
-        } catch (Exception e) {
-            return buildResult("", "Failed to build local command: " + e.getMessage(), -1, 0, false);
-        }
-    }
-
-    private void applyUtf8Environment(ProcessBuilder pb, String language) {
-        String lang = language == null ? "" : language.toLowerCase();
-        if ("python".equals(lang)) {
-            pb.environment().put("PYTHONUTF8", "1");
-            pb.environment().put("PYTHONIOENCODING", "utf-8");
-            pb.environment().put("LC_ALL", "C.UTF-8");
-        } else if ("javascript".equals(lang) || "typescript".equals(lang)) {
-            pb.environment().put("NODE_OPTIONS", "--no-warnings");
-            pb.environment().put("FORCE_COLOR", "0");
-            pb.environment().put("NODE_NO_WARNINGS", "1");
-        }
-        pb.environment().put("PYTHONUNBUFFERED", "1");
-    }
-
     private String executeProcess(ProcessBuilder pb, String stdin) {
         long startTime = System.currentTimeMillis();
         StringBuilder output = new StringBuilder();
@@ -259,24 +233,22 @@ public class CodeExecutionTool {
         };
     }
 
-    private String[] buildLocalCommand(String language, String filePath) {
-        return switch (language.toLowerCase()) {
-            case "python" -> new String[]{"python", filePath};
-            case "javascript" -> new String[]{"node", filePath};
-            case "java" -> new String[]{"javac", filePath};
-            case "sql" -> new String[]{"sqlite3", ":memory:", ".read " + filePath};
-            default -> new String[]{"cat", filePath};
-        };
-    }
-
     private boolean isDockerAvailable() {
+        Process process = null;
         try {
-            Process process = new ProcessBuilder("docker", "info").start();
-            boolean finished = process.waitFor(5, TimeUnit.SECONDS);
-            return finished && process.exitValue() == 0;
-        } catch (Exception e) {
-            log.warn("Docker not available, falling back to ProcessBuilder: {}", e.getMessage());
+            process = new ProcessBuilder("docker", "info")
+                    .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+                    .redirectError(ProcessBuilder.Redirect.DISCARD)
+                    .start();
+            return process.waitFor(5, TimeUnit.SECONDS) && process.exitValue() == 0;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
             return false;
+        } catch (java.io.IOException e) {
+            log.warn("Docker availability check failed: {}", e.getClass().getSimpleName());
+            return false;
+        } finally {
+            if (process != null && process.isAlive()) process.destroyForcibly();
         }
     }
 
