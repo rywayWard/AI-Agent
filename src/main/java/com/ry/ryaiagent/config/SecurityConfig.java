@@ -83,7 +83,8 @@ public class SecurityConfig {
                                 ? new AuthorizationDecision(true)
                                 : new AuthorizationDecision(false))
                         // 放行：健康检查
-                        .requestMatchers("/actuator/**").permitAll()
+                        .requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/actuator/**").hasRole("ADMIN")
                         // 放行：OPTIONS 预检请求
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                         // 其余接口全部需要认证

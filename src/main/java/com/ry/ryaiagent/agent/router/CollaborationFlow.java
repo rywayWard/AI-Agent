@@ -3,6 +3,7 @@ package com.ry.ryaiagent.agent.router;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.ry.ryaiagent.agent.BaseAgent;
+import io.micrometer.core.instrument.MeterRegistry;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.codec.ServerSentEvent;
 import reactor.core.publisher.Flux;
@@ -25,10 +26,12 @@ final class CollaborationFlow {
 
     private final Duration idleTimeout;
     private final Consumer<Answer> save;
+    private final MeterRegistry metrics;
 
-    CollaborationFlow(Duration idleTimeout, Consumer<Answer> save) {
+    CollaborationFlow(Duration idleTimeout, Consumer<Answer> save, MeterRegistry metrics) {
         this.idleTimeout = idleTimeout;
         this.save = save;
+        this.metrics = metrics;
     }
 
     Flux<ServerSentEvent<String>> run(Supplier<BaseAgent> researcher, String question,
@@ -51,7 +54,15 @@ final class CollaborationFlow {
                     .timeout(idleTimeout)
                     .handle((raw, sink) -> {
                         ObjectNode node = state.accept(raw);
-                        if (node != null) sink.next(event(node, source, id));
+                        if (node != null) {
+                            if (!state.firstAnswerRecorded && "answer".equals(node.path("type").asText())
+                                    && !node.path("content").asText().isBlank()) {
+                                state.firstAnswerRecorded = true;
+                                metrics.timer("agent.collaboration.stage.first.answer", "stage", source)
+                                        .record(Duration.ofNanos(System.nanoTime() - start));
+                            }
+                            sink.next(event(node, source, id));
+                        }
                     });
             if (CODE.equals(source)) {
                 events = Flux.just(event(message("handoff", "学术研究完成，开始编码实现"), source, id))
@@ -66,22 +77,25 @@ final class CollaborationFlow {
                         try {
                             save.accept(new Answer(source, result, state.step));
                         } catch (RuntimeException ex) {
+                            metrics.counter("agent.collaboration.persistence.failures", "stage", source).increment();
                             log.warn("runId={} stage={} persistence_failed={}", id, source, ex.getClass().getSimpleName());
                         }
                         recordStage(id, source, start, "success");
                         return next == null ? Flux.just(event(state.done, source, id)) : next.apply(result);
                     }));
         }).onErrorResume(ex -> {
-            recordStage(id, source, start, ex.getClass().getSimpleName());
+            recordStage(id, source, start, ex instanceof TimeoutException ? "timeout" : "failed");
             String reason = ex instanceof StageFailure ? ex.getMessage()
                     : ex instanceof TimeoutException ? "智能体响应超时" : "智能体服务暂不可用";
             return Flux.just(event(message("error", reason), source, id));
         });
     }
 
-    private static void recordStage(String id, String source, long start, String outcome) {
+    private void recordStage(String id, String source, long start, String outcome) {
+        Duration elapsed = Duration.ofNanos(System.nanoTime() - start);
+        metrics.timer("agent.collaboration.stage.duration", "stage", source, "outcome", outcome).record(elapsed);
         log.info("runId={} stage={} outcome={} durationMs={}", id, source, outcome,
-                Duration.ofNanos(System.nanoTime() - start).toMillis());
+                elapsed.toMillis());
     }
 
     private static ObjectNode message(String type, String content) {
@@ -97,6 +111,7 @@ final class CollaborationFlow {
         final StringBuilder output = new StringBuilder();
         ObjectNode done;
         int step;
+        boolean firstAnswerRecorded;
 
         // Hold the terminal event until the publisher completes and the answer passes validation.
         ObjectNode accept(String raw) {

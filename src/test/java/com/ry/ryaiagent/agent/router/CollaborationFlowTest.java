@@ -3,6 +3,7 @@ package com.ry.ryaiagent.agent.router;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ry.ryaiagent.agent.BaseAgent;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -20,7 +21,8 @@ class CollaborationFlowTest {
     private static final String ANSWER = "{\"type\" : \"answer\",\"content\":\"报告\",\"step\":2}";
     private static final String DONE = "{\"type\":\"done\",\"step\":2}";
     private final List<CollaborationFlow.Answer> saved = new ArrayList<>();
-    private final CollaborationFlow flow = new CollaborationFlow(Duration.ofSeconds(2), saved::add);
+    private final SimpleMeterRegistry metrics = new SimpleMeterRegistry();
+    private final CollaborationFlow flow = new CollaborationFlow(Duration.ofSeconds(2), saved::add, metrics);
 
     private static class Stub extends BaseAgent {
         final Flux<String> events;
@@ -64,6 +66,10 @@ class CollaborationFlowTest {
         var id = events.getFirst().get("run_id").asText();
         assertTrue(events.stream().allMatch(n -> id.equals(n.get("run_id").asText())));
         assertNotEquals(id, read(stream).getFirst().get("run_id").asText());
+        assertEquals(2, metrics.get("agent.collaboration.stage.first.answer")
+                .tag("stage", "academic_researcher").timer().count());
+        assertEquals(2, metrics.get("agent.collaboration.stage.duration")
+                .tags("stage", "code_craftsman", "outcome", "success").timer().count());
     }
 
     @ParameterizedTest
@@ -125,19 +131,23 @@ class CollaborationFlowTest {
     void persistenceFailureDoesNotRepeatToolExecution() {
         var failing = new CollaborationFlow(Duration.ofSeconds(2), answer -> {
             throw new IllegalStateException("database unavailable");
-        });
+        }, metrics);
         var events = read(failing.run(() -> new Stub(Flux.just(ANSWER, DONE)), "q",
                 () -> new Stub(Flux.just(ANSWER, DONE)), s -> s));
         assertEquals(List.of("answer", "handoff", "answer", "done"), types(events));
+        assertEquals(1.0, metrics.get("agent.collaboration.persistence.failures")
+                .tag("stage", "academic_researcher").counter().count());
     }
 
     @Test
     void idleTimeoutStopsResearch() {
         var research = new Stub(Flux.never());
-        var shortFlow = new CollaborationFlow(Duration.ofMillis(50), saved::add);
+        var shortFlow = new CollaborationFlow(Duration.ofMillis(50), saved::add, metrics);
         var events = read(shortFlow.run(() -> research, "q", () -> fail(), s -> s));
         assertEquals(List.of("error"), types(events));
         assertTrue(research.isCancelled());
         assertTrue(events.getFirst().get("content").asText().contains("超时"));
+        assertEquals(1, metrics.get("agent.collaboration.stage.duration")
+                .tags("stage", "academic_researcher", "outcome", "timeout").timer().count());
     }
 }

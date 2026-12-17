@@ -7,6 +7,7 @@ import com.ry.ryaiagent.agent.code.CodeCraftsmanConfig;
 import com.ry.ryaiagent.security.SecurityErrorSanitizer;
 import com.ry.ryaiagent.service.SessionService;
 import com.ry.ryaiagent.tools.TerminateTool;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
@@ -56,6 +57,7 @@ public class AgentOrchestrator {
     private final ObjectProvider<String> academicResearcherSystemPromptProvider;
 
     private final SessionService sessionService;
+    private final MeterRegistry metrics;
 
     /** MCP 工具提供者（由 spring-ai-starter-mcp-client 自动注入，包含 amap-maps 等工具）
      *  使用 ObjectProvider 实现容错：MCP 服务不可用时返回 null，不影响应用启动 */
@@ -69,11 +71,13 @@ public class AgentOrchestrator {
 
     public AgentOrchestrator(
             SessionService sessionService,
+            MeterRegistry metrics,
             @Qualifier("academicResearcherTools") ObjectProvider<ToolCallback[]> academicResearcherToolsProvider,
             @Qualifier("academicResearcherSystemPrompt") ObjectProvider<String> academicResearcherSystemPromptProvider,
             ObjectProvider<AcademicConfig> academicConfigProvider,
             ObjectProvider<ToolCallbackProvider> mcpToolCallbackProviderProvider) {
         this.sessionService = sessionService;
+        this.metrics = metrics;
         this.academicResearcherToolsProvider = academicResearcherToolsProvider;
         this.academicResearcherSystemPromptProvider = academicResearcherSystemPromptProvider;
         this.academicConfigProvider = academicConfigProvider;
@@ -220,7 +224,7 @@ public class AgentOrchestrator {
                 sessionService.saveMessage(sessionId, answer.source(), "assistant",
                         answer.content(), "answer", answer.step());
             }
-        });
+        }, metrics);
         return flow.run(() -> {
             var agent = academicConfigProvider.getObject().createAcademicResearcherAgent(
                     academicResearcherToolsProvider.getObject(), dashscopeChatModel,
