@@ -53,3 +53,44 @@ jobs:
         env:
           RUN_REDIS_TEST: 'true'
         run: mvn -B -ntp "-Dtest=RedisRateQuotaIntegrationTest" test
+  postgres-migrations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: test_agent
+          POSTGRES_PASSWORD: test_agent
+          POSTGRES_DB: test_agent
+        options: --health-cmd "pg_isready -U test_agent -d test_agent" --health-interval 5s --health-timeout 3s --health-retries 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Apply migration SQL and verify scoped full-text matches
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          cat src/main/resources/db/migration/V*.sql scripts/verify-academic-fts.sql |
+            docker exec -i "$PG_CONTAINER" psql -v ON_ERROR_STOP=1 -U test_agent -d test_agent
+  package:
+    needs: [offline-agents, redis-quota, postgres-migrations]
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: mvn -B -ntp -DskipTests package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ry-ai-agent-jar
+          path: target/*.jar
+          if-no-files-found: error
