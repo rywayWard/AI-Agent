@@ -181,6 +181,10 @@ app:
 
   # 学术研究员 Agent
   academic-researcher:
+    rerank:
+      enabled: ${ACADEMIC_RERANK_ENABLED:false}
+      endpoint: ${ACADEMIC_RERANK_ENDPOINT:}
+      model: ${ACADEMIC_RERANK_MODEL:gte-rerank-v2}
     workspace-dir: ${app.workspace.base-path}/academic-researcher
     model: qwen-plus
     temperature: 0.5

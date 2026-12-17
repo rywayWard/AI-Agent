@@ -9,6 +9,7 @@ import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -38,6 +39,9 @@ public class AcademicKnowledgeBase {
     private final VectorStore academicVectorStore;
     private final EmbeddingModel embeddingModel;
     private final JdbcTemplate jdbcTemplate;
+    private final ObjectProvider<AcademicReranker> reranker;
+
+    private record Candidate(Document document, Double fusionScore) {}
 
     @Value("${app.academic-researcher.hybrid-search-enabled:true}")
     private boolean hybridSearchEnabled;
@@ -48,10 +52,12 @@ public class AcademicKnowledgeBase {
     public AcademicKnowledgeBase(
             @Qualifier("academicVectorStore") VectorStore academicVectorStore,
             EmbeddingModel embeddingModel,
-            JdbcTemplate jdbcTemplate) {
+            JdbcTemplate jdbcTemplate,
+            ObjectProvider<AcademicReranker> reranker) {
         this.academicVectorStore = academicVectorStore;
         this.embeddingModel = embeddingModel;
         this.jdbcTemplate = jdbcTemplate;
+        this.reranker = reranker;
     }
 
     /**
@@ -82,17 +88,28 @@ public class AcademicKnowledgeBase {
         }
         String scope = sessionId == null || sessionId.isBlank() ? null : sessionId.trim();
         boolean hybrid = hybridSearchEnabled && "public.academic_vectors".equals(vectorTable);
-        int candidateLimit = hybrid ? Math.max(topK, Math.min(topK, 20) * 3) : topK;
+        AcademicReranker model = scope == null && topK <= AcademicReranker.CANDIDATE_LIMIT
+                ? reranker.getIfAvailable() : null;
+        int candidateLimit = hybrid || model != null ? Math.max(topK, Math.min(topK, 20) * 3) : topK;
         List<Document> semantic = semanticSearch(query, candidateLimit, similarityThreshold, scope);
-        if (!hybrid) {
-            return semantic.stream().map(doc -> result(doc, null)).toList();
+        List<Document> lexical = hybrid ? lexicalSearch(query, candidateLimit, scope) : List.of();
+        var candidates = lexical.isEmpty()
+                ? semantic.stream().map(doc -> new Candidate(doc, null)).toList()
+                : ReciprocalRankFusion.rank(candidateLimit, List.of(semantic, lexical)).stream()
+                    .map(hit -> new Candidate(hit.document(), hit.score())).toList();
+        if (model != null) {
+            var modelCandidates = candidates.stream().limit(AcademicReranker.CANDIDATE_LIMIT).toList();
+            var order = model.rank(query, modelCandidates.stream().map(Candidate::document).toList());
+            if (!order.isEmpty()) {
+                return order.stream().limit(topK).map(rank -> {
+                    Candidate candidate = modelCandidates.get(rank.index());
+                    var ranked = result(candidate.document(), candidate.fusionScore());
+                    ranked.put("rerankScore", rank.score());
+                    return ranked;
+                }).toList();
+            }
         }
-        List<Document> lexical = lexicalSearch(query, candidateLimit, scope);
-        if (lexical.isEmpty()) {
-            return semantic.stream().limit(topK).map(doc -> result(doc, null)).toList();
-        }
-        return ReciprocalRankFusion.rank(topK, List.of(semantic, lexical)).stream()
-                .map(hit -> result(hit.document(), hit.score())).toList();
+        return candidates.stream().limit(topK).map(doc -> result(doc.document(), doc.fusionScore())).toList();
     }
 
     private List<Document> semanticSearch(String query, int topK, double threshold, String scope) {

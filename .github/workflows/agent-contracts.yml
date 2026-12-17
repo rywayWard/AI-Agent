@@ -22,7 +22,7 @@ jobs:
       - name: Verify event lifecycle without external model calls
         run: mvn -B -ntp "-Dtest=CollaborationFlowTest,CodeCraftsmanAgentTest" test
       - name: Verify hybrid retrieval ranking
-        run: mvn -B -ntp "-Dtest=ReciprocalRankFusionTest" test
+        run: mvn -B -ntp "-Dtest=ReciprocalRankFusionTest,AcademicRerankerTest" test
       - name: Verify tool execution policy with the sandbox disabled
         run: mvn -B -ntp "-Dtest=CodeExecutionToolTest,ToolRegistrationTest" test
       - name: Verify bounded conversation context
