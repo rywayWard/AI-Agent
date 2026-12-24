@@ -19,10 +19,13 @@ Docker 的 WSL 后端要求请见 [Docker Desktop WSL 2 后端文档](https://do
 | --- | --- |
 | Linux runner 与工作流 | YAML 解析通过，确认存在 Redis、pgvector 迁移和 RabbitMQ/PostgreSQL 三个服务任务 |
 | 集成测试通过条件 | 已用本地 XML 样例验证报告检查。成功报告通过，跳过、空报告、失败和错误报告均被拒绝 |
-| GitHub 远端执行 | 本地 Git 当前无远端。待提供仓库 URL 并授权推送，尚无实际运行记录或报告下载链接 |
-| 真实结果 | Redis 配额、PostgreSQL 迁移及全文检索、RabbitMQ 投递与 PostgreSQL 持久化三项均待云端运行 |
+| GitHub 远端执行 | 2026-12-17，[运行 #1](https://github.com/rywayWard/AI-Agent/actions/runs/49993731523) 在 `ci/integration` 的 [6ced1a0](https://github.com/rywayWard/AI-Agent/commit/6ced1a0d6e3de64acc2fd02957c00b0b836c36bb) 上完成，5 个作业全部成功 |
+| PostgreSQL 迁移及全文检索 | [postgres-migrations](https://github.com/rywayWard/AI-Agent/actions/runs/49993731523/job/154103287944) 通过迁移与全文检索 SQL 检查（不使用 Surefire 计数） |
+| Redis 共享配额 | [redis-quota](https://github.com/rywayWard/AI-Agent/actions/runs/49993731523/job/154103287804) 执行 1 项集成测试，失败 0、错误 0、跳过 0；报告检查通过 |
+| RabbitMQ 投递与 PostgreSQL 持久化 | [pdf-job-delivery](https://github.com/rywayWard/AI-Agent/actions/runs/49993731523/job/154103287313) 执行 1 项集成测试，失败 0、错误 0、跳过 0；报告检查通过 |
+| 可复查产物 | 运行页面提供两份 Surefire 报告 `redis-integration-report`、`rabbitmq-postgres-integration-report` 和 JAR `ry-ai-agent-jar` |
 
-在授权后的首次推送中，可将待测提交推到 `ci/integration`，由分支推送事件启动 `Agent stream contracts`。工作流也保留 PR 触发和手动运行。手动触发要求工作流已在默认分支，可参考 [GitHub Actions 手动运行文档](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。
+向 `ci/integration` 推送待测提交会由分支推送事件启动 `Agent stream contracts`。工作流也保留 PR 触发和手动运行。手动触发要求工作流已在默认分支，可参考 [GitHub Actions 手动运行文档](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow)。
 
 运行后在同一个 Actions 记录下检查 `redis-quota`、`postgres-migrations` 和 `pdf-job-delivery`。前者和后者会在任务摘要列出实际执行、跳过、失败和错误数量，并提供对应 Surefire XML。迁移任务以 PostgreSQL 日志中的迁移执行和全文检索检查结果为准。更新这份记录时应填写运行链接、提交 SHA、作业状态与执行数量。
 
@@ -55,7 +58,7 @@ docker compose --project-name $project --profile jobs -f compose.dev.yml -f scri
 
 ## 面试演示顺序
 
-**1. 先用自动化结果解释测试覆盖。** Docker 恢复后运行脚本，打开 `target/surefire-reports` 中两份集成测试报告。重点展示同一个任务经过 RabbitMQ 落到数据库、旧 worker 无法覆盖新结果，以及两个调用方合计只拿到四次 Redis 配额。讲解时把成功判定和日志区分开。
+**1. 先用自动化结果解释测试覆盖。** 先打开 GitHub Actions 运行 #1 中两份集成测试报告；本地 Docker 恢复后可运行脚本，并在 `target/surefire-reports` 查看本地复现结果。重点展示同一个任务经过 RabbitMQ 落到数据库、旧 worker 无法覆盖新结果，以及两个调用方合计只拿到四次 Redis 配额。讲解时把成功判定和日志区分开。
 
 **2. 用开发环境展示真实 HTTP 流程。** 联调脚本结束并清理测试端口后，用 `compose.dev.yml` 的 jobs profile 启动开发环境。先配置 `DEV_POSTGRES_PASSWORD`，再运行 `docker compose -f compose.dev.yml --profile jobs up -d --wait`。启动应用时配置对应的 `DB_PASSWORD`、`PDF_JOBS_ENABLED=true`、RabbitMQ 账号和密码，并使用已有的有效模型与登录配置。
 
@@ -63,4 +66,4 @@ docker compose --project-name $project --profile jobs -f compose.dev.yml -f scri
 
 **3. 讲一个断线后的恢复故事。** 告诉面试官客户端断开不会取消已持久化的 PDF 任务。可以用测试里的租约过期场景解释 worker 崩溃恢复，再用第 11 份文档说明如何通过 trace 区分发布和处理阶段。如有可用 OTLP Collector，再展示同一 trace 下的 producer 与 consumer span。
 
-本页的演示步骤是待运行流程。当前可展示的是脚本配置校验与先前通过的离线测试，真实容器结果待 Docker 引擎恢复后生成。
+当前可展示的是脚本配置校验、通过的离线测试和上述 Linux CI 真实服务联调结果。Windows 本机 Docker 联调仍待引擎恢复后运行，完整 HTTP 流程与现场演示仍是待执行步骤，不能用云端测试结果替代。
